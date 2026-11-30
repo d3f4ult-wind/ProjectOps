@@ -1,0 +1,15 @@
+# =====================================================================
+# Provisioning dashboard: Grafana tự nạp mọi file *.json trong
+# /var/lib/grafana/dashboards (= thư mục ./grafana/dashboards của project).
+# Quy trình: tạo dashboard trên giao diện -> Export JSON -> lưu vào thư mục đó -> commit Git.
+# =====================================================================
+apiVersion: 1
+
+providers:
+  - name: projectops
+    folder: ProjectOps            # thư mục hiển thị trong Grafana
+    type: file
+    allowUiUpdates: true          # cho phép sửa trên giao diện (nhớ export lại JSON)
+    updateIntervalSeconds: 30     # cứ 30s quét thư mục 1 lần
+    options:
+      path: /var/lib/grafana/dashboards

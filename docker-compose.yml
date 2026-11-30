@@ -1,0 +1,362 @@
+# =====================================================================
+# docker-compose.yml - Log pipeline, 2 CHẾ ĐỘ bật/tắt Kafka bằng "profile"
+# ---------------------------------------------------------------------
+# CHẾ ĐỘ direct (mốc 3):
+#   service sinh log ─> vector ─────────────────────────────> clickhouse ─> grafana
+#
+# CHẾ ĐỘ kafka (mốc 4):
+#   service sinh log ─> vector-agent ─> kafka ─> vector-aggregator ─> clickhouse ─> grafana
+#                                         └─> kafka-ui (xem topic, offset, lag)
+#
+# PROFILE là gì? Service gắn "profiles: [x]" chỉ chạy khi profile x được bật.
+# Service KHÔNG gắn profile (clickhouse, grafana, service demo) thì luôn chạy.
+# Profile đang bật lấy từ biến COMPOSE_PROFILES trong file .env (direct hoặc kafka).
+#
+# ĐỔI CHẾ ĐỘ: dùng script (tự dừng vector cũ, sửa .env, khởi động lại):
+#   .\scripts\switch-mode.ps1 -Mode kafka
+#   .\scripts\switch-mode.ps1 -Mode direct
+# KHÔNG chạy 2 chế độ cùng lúc: 2 bộ Vector cùng đọc 1 file log -> log bị ghi TRÙNG 2 lần.
+#
+# Lệnh cơ bản (tại E:\ProjectOps):
+#   docker compose up -d          # khởi động theo chế độ trong .env
+#   docker compose ps             # trạng thái
+#   docker compose logs -f <tên>  # xem log 1 service
+#   docker compose down           # dừng (giữ dữ liệu)
+#   docker compose down -v        # dừng + XÓA dữ liệu
+#
+# Mọi image ghi rõ phiên bản (không "latest") để chạy lại luôn giống nhau.
+# =====================================================================
+
+name: projectops
+
+services:
+
+  # ===================================================================
+  # A. LUÔN CHẠY (không có profile)
+  # ===================================================================
+
+  # -------------------------------------------------------------------
+  # ClickHouse - cơ sở dữ liệu lưu log
+  # -------------------------------------------------------------------
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.3     # bản LTS (hỗ trợ dài hạn)
+    environment:
+      CLICKHOUSE_DB: logs                        # tự tạo database "logs" lần đầu
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}        # lấy từ .env
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"  # cho phép quản lý user/quyền bằng SQL
+    ports:
+      - "8123:8123"     # HTTP: Vector/trình duyệt. Thử: http://localhost:8123/ping
+      - "9000:9000"     # Native TCP: clickhouse-client, Grafana
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse                 # dữ liệu (named volume)
+      - ./clickhouse/init:/docker-entrypoint-initdb.d:ro    # SQL chỉ chạy 1 lần khi volume trống
+    ulimits:
+      nofile:           # ClickHouse mở rất nhiều file -> tăng giới hạn (Linux: ulimit -n)
+        soft: 262144
+        hard: 262144
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8123/ping || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+    restart: unless-stopped
+
+  # -------------------------------------------------------------------
+  # Grafana - dashboard + cảnh báo
+  # -------------------------------------------------------------------
+  grafana:
+    image: grafana/grafana:11.6.0
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_INSTALL_PLUGINS: grafana-clickhouse-datasource   # tự cài plugin (cần Internet)
+      GF_DATE_FORMATS_DEFAULT_TIMEZONE: Asia/Ho_Chi_Minh  # hiển thị giờ VN (dữ liệu vẫn UTC)
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}                 # dùng trong provisioning datasource
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+    ports:
+      - "3000:3000"     # http://localhost:3000
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    restart: unless-stopped
+
+  # -------------------------------------------------------------------
+  # Service DEMO sinh log
+  # -------------------------------------------------------------------
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:80"       # http://localhost:8080/
+    volumes:
+      - ./services/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - nginx_logs:/var/log/nginx-app      # volume dùng chung với Vector
+    deploy:
+      resources:
+        limits:
+          memory: 64m
+    restart: unless-stopped
+
+  traffic-gen:
+    image: curlimages/curl:8.11.1
+    # Mỗi vòng 20 request: 19 request bình thường (200/403/404) + 1 request /error (500)
+    # -> tỉ lệ 5xx "bình thường" = 5%. Alert đặt ngưỡng cao hơn (xem docs/04).
+    # Muốn giả lập sự cố 5xx: chạy scripts\simulate-5xx.ps1
+    # "$$" = ký tự "$" thật (compose hiểu "$" đơn là biến).
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          for p in / /api/orders / /api/orders / /api/orders / /notfound / /api/orders \
+                   / /api/orders / /admin / /api/orders / /api/orders / /error; do
+            curl -s -o /dev/null "http://nginx$$p"
+            sleep 0.3
+          done
+        done
+    depends_on:
+      - nginx
+    deploy:
+      resources:
+        limits:
+          memory: 32m
+    restart: unless-stopped
+
+  app-order:
+    image: python:3.12-alpine
+    command: ["python", "-u", "/app/log_generator.py"]
+    environment:
+      SERVICE_NAME: app-order
+      # ${BIEN:-mặc định}: lấy từ .env, không có thì dùng 0.05.
+      # Giả lập sự cố: sửa ORDER_ERROR_RATE=0.5 trong .env rồi: docker compose up -d app-order
+      ERROR_RATE: ${ORDER_ERROR_RATE:-0.05}
+    volumes:
+      - ./services/app/log_generator.py:/app/log_generator.py:ro
+      - app_logs:/var/log/app
+    deploy:
+      resources:
+        limits:
+          memory: 64m
+    restart: unless-stopped
+
+  app-payment:
+    image: python:3.12-alpine
+    command: ["python", "-u", "/app/log_generator.py"]
+    environment:
+      SERVICE_NAME: app-payment
+      ERROR_RATE: ${PAYMENT_ERROR_RATE:-0.10}
+    volumes:
+      - ./services/app/log_generator.py:/app/log_generator.py:ro
+      - app_logs:/var/log/app
+    deploy:
+      resources:
+        limits:
+          memory: 64m
+    restart: unless-stopped
+
+  # ===================================================================
+  # B. CHẾ ĐỘ direct (profile "direct") - mốc 3
+  # ===================================================================
+  vector:
+    image: timberio/vector:0.46.1-alpine
+    profiles: ["direct"]
+    # Ghép 2 file: phần thu thập chung + sink ghi thẳng ClickHouse
+    command: ["--config", "/etc/vector/collect.toml", "--config", "/etc/vector/out-clickhouse.toml"]
+    environment:
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+    ports:
+      - "8686:8686"     # Vector API: http://localhost:8686/health
+    volumes:
+      - ./vector:/etc/vector:ro                 # cả thư mục config (chỉ đọc)
+      - vector_data:/var/lib/vector             # checkpoint - DÙNG CHUNG với vector-agent
+      - nginx_logs:/var/log/nginx-app:ro
+      - app_logs:/var/log/app:ro
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+    restart: unless-stopped
+
+  # ===================================================================
+  # C. CHẾ ĐỘ kafka (profile "kafka") - mốc 4
+  # ===================================================================
+
+  # -------------------------------------------------------------------
+  # Kafka - 1 broker, chế độ KRaft (tự quản lý metadata, không cần ZooKeeper)
+  # -------------------------------------------------------------------
+  kafka:
+    image: apache/kafka:3.9.0
+    profiles: ["kafka"]
+    # Image chạy bằng user thường (appuser) nhưng named volume mới tạo thuộc root
+    # -> Kafka không ghi được dữ liệu. Môi trường LAB nên chạy root cho đơn giản.
+    # (Production: tạo volume đúng quyền thay vì chạy root - ghi vào tài liệu "Hạn chế".)
+    user: "0:0"
+    environment:
+      # --- Định danh & vai trò ---
+      KAFKA_NODE_ID: 1                                   # ID của node trong cluster
+      KAFKA_PROCESS_ROLES: broker,controller             # 1 node làm cả 2 vai (lab)
+      # ID cluster: PHẢI là UUID 16 byte mã hóa base64 (22 ký tự), sinh 1 lần rồi giữ cố định.
+      # Cách sinh: /opt/kafka/bin/kafka-storage.sh random-uuid
+      CLUSTER_ID: "XxyKLms9TnqcECpLbI0OHw"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093       # danh sách controller: id@host:port
+
+      # --- LISTENERS (phần mạng QUAN TRỌNG NHẤT, xem docs/04 mục 5) ---
+      # LISTENERS: Kafka MỞ cổng nào trong container
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:29092,CONTROLLER://:9093
+      # ADVERTISED_LISTENERS: Kafka BÁO cho client "hãy kết nối tôi ở địa chỉ này"
+      #   INTERNAL -> kafka:9092      (container khác phân giải được tên "kafka")
+      #   EXTERNAL -> localhost:29092 (máy Windows không biết tên "kafka", dùng localhost)
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+
+      # --- 1 broker nên mọi hệ số nhân bản (replication) = 1 ---
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0          # consumer vào group là chạy ngay
+
+      # --- Topic ---
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"           # tắt tự tạo topic -> topic do kafka-init tạo, có kiểm soát
+      KAFKA_LOG_DIRS: /var/lib/kafka/data                # nơi lưu dữ liệu (Kafka gọi dữ liệu là "log")
+
+      # --- JVM: giới hạn bộ nhớ heap của Java ---
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"
+    ports:
+      - "29092:29092"   # chỉ mở listener EXTERNAL ra máy host (để test từ Windows)
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      # Gọi thử API của broker; trả lời được = broker sẵn sàng
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+    restart: unless-stopped
+
+  # -------------------------------------------------------------------
+  # kafka-init - chạy 1 LẦN để tạo topic "logs" rồi thoát (exit 0)
+  # -------------------------------------------------------------------
+  kafka-init:
+    image: apache/kafka:3.9.0
+    profiles: ["kafka"]
+    entrypoint: ["/bin/sh", "-c"]
+    # --if-not-exists: chạy lại nhiều lần không lỗi
+    # --partitions 3   : chia 3 phần để đọc/ghi song song (mỗi service 1 partition theo key)
+    # retention.ms     : Kafka giữ message 24 giờ (86400000 ms) kể cả khi đã đọc -> đọc lại được
+    command:
+      - |
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 \
+          --create --if-not-exists --topic logs \
+          --partitions 3 --replication-factor 1 \
+          --config retention.ms=86400000
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe --topic logs
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"       # chạy xong là thôi, không tự khởi động lại
+
+  # -------------------------------------------------------------------
+  # vector-agent - thu log -> đẩy vào Kafka
+  # -------------------------------------------------------------------
+  vector-agent:
+    image: timberio/vector:0.46.1-alpine
+    profiles: ["kafka"]
+    command: ["--config", "/etc/vector/collect.toml", "--config", "/etc/vector/out-kafka.toml"]
+    ports:
+      - "8686:8686"     # cùng cổng với "vector" direct (2 chế độ không chạy cùng lúc)
+    volumes:
+      - ./vector:/etc/vector:ro
+      - vector_data:/var/lib/vector             # DÙNG CHUNG checkpoint với "vector" -> đổi chế độ không đọc trùng
+      - nginx_logs:/var/log/nginx-app:ro
+      - app_logs:/var/log/app:ro
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully   # chờ topic được tạo xong
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+    restart: unless-stopped
+
+  # -------------------------------------------------------------------
+  # vector-aggregator - đọc Kafka -> ghi ClickHouse
+  # -------------------------------------------------------------------
+  vector-aggregator:
+    image: timberio/vector:0.46.1-alpine
+    profiles: ["kafka"]
+    command: ["--config", "/etc/vector/aggregator.toml"]
+    environment:
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+    ports:
+      - "8687:8686"     # API aggregator: http://localhost:8687/health
+    volumes:
+      - ./vector:/etc/vector:ro
+      - vector_agg_data:/var/lib/vector         # volume riêng
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      clickhouse:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+    restart: unless-stopped
+
+  # -------------------------------------------------------------------
+  # kafka-ui - giao diện web xem topic, message, consumer group, lag
+  # -------------------------------------------------------------------
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2
+    profiles: ["kafka"]
+    environment:
+      KAFKA_CLUSTERS_0_NAME: projectops
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    ports:
+      - "8081:8080"     # http://localhost:8081
+    depends_on:
+      kafka:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    restart: unless-stopped
+
+# ---------------------------------------------------------------------
+# Named volumes (xem: docker volume ls)
+# ---------------------------------------------------------------------
+volumes:
+  clickhouse_data:
+  grafana_data:
+  nginx_logs:
+  app_logs:
+  vector_data:        # checkpoint dùng chung của vector (direct) và vector-agent (kafka)
+  vector_agg_data:    # dữ liệu riêng của vector-aggregator
+  kafka_data:         # dữ liệu topic của Kafka
+
+# Không khai báo "networks": Compose tự tạo mạng "projectops_default",
+# container gọi nhau bằng TÊN SERVICE (DNS nội bộ Docker).

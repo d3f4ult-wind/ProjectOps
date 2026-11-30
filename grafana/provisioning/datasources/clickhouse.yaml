@@ -1,0 +1,21 @@
+# =====================================================================
+# Provisioning datasource: Grafana tự tạo kết nối ClickHouse khi khởi động,
+# không cần vào giao diện click tay -> dựng lại hệ thống là có sẵn.
+# $CLICKHOUSE_USER / $CLICKHOUSE_PASSWORD lấy từ biến môi trường container grafana.
+# =====================================================================
+apiVersion: 1
+
+datasources:
+  - name: ClickHouse
+    type: grafana-clickhouse-datasource   # ID của plugin ClickHouse chính thức
+    uid: clickhouse                       # ID cố định -> dashboard JSON tham chiếu ổn định
+    isDefault: true
+    editable: true
+    jsonData:
+      host: clickhouse          # tên service trong compose
+      port: 9000                # cổng native TCP
+      protocol: native          # native nhanh hơn http
+      username: $CLICKHOUSE_USER
+      defaultDatabase: logs
+    secureJsonData:
+      password: $CLICKHOUSE_PASSWORD   # secureJsonData: Grafana mã hóa khi lưu

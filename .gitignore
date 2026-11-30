@@ -1,0 +1,16 @@
+# File biến môi trường chứa mật khẩu thật – KHÔNG đưa lên Git
+.env
+
+# Dữ liệu sinh ra khi chạy (nếu lỡ bind-mount ra ngoài)
+data/
+*.log
+
+# File tạm của hệ điều hành / editor
+.DS_Store
+Thumbs.db
+.vscode/
+~$*.docx
+
+# File biên dịch tạm của Python
+__pycache__/
+*.pyc

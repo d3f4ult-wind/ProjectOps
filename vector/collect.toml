@@ -1,0 +1,98 @@
+# =====================================================================
+# collect.toml - PHẦN CHUNG: thu thập (sources) + chuẩn hóa (transforms)
+# ---------------------------------------------------------------------
+# File này KHÔNG có sink. Nó được ghép với 1 file "out-*.toml" tùy chế độ:
+#
+#   Chế độ direct (mốc 3):  collect.toml + out-clickhouse.toml
+#       file log -> parse -> ClickHouse
+#   Chế độ kafka  (mốc 4):  collect.toml + out-kafka.toml   (container vector-agent)
+#       file log -> parse -> Kafka        (rồi aggregator.toml đọc Kafka -> ClickHouse)
+#
+# Vector cho phép nạp nhiều file: --config a.toml --config b.toml
+# -> phần thu thập viết 1 lần, dùng chung cho 2 chế độ, không bị lặp code.
+#
+# Sơ đồ (nối với nhau qua "inputs"):
+#   [sources.nginx_file] ──> [transforms.parse_nginx] ──┐
+#                                                        ├──> (sink nằm ở file out-*.toml)
+#   [sources.app_files]  ──> [transforms.parse_app]   ──┘
+#
+# Kiểm tra cú pháp (ví dụ chế độ direct):
+#   docker compose run --rm --no-deps vector validate --no-environment /etc/vector/collect.toml /etc/vector/out-clickhouse.toml
+# =====================================================================
+
+# Thư mục lưu checkpoint (đã đọc file tới đâu) và disk buffer (Ngày 5).
+# LƯU Ý: container "vector" (direct) và "vector-agent" (kafka) DÙNG CHUNG volume này
+# và chung tên source (nginx_file, app_files) -> chuyển chế độ thì đọc TIẾP từ chỗ cũ,
+# không đọc lại từ đầu, không bị trùng log. (Chỉ 1 trong 2 được chạy tại 1 thời điểm.)
+data_dir = "/var/lib/vector"
+
+# Bật API nội bộ để xem trạng thái: http://localhost:8686/health ; dùng cho "vector top"
+[api]
+enabled = true
+address = "0.0.0.0:8686"   # 0.0.0.0 = nghe trên mọi interface (để máy host truy cập được)
+
+# ---------------------------------------------------------------------
+# SOURCES - lấy log từ đâu
+# ---------------------------------------------------------------------
+
+# Đọc access log JSON của nginx (volume nginx_logs mount vào đây)
+[sources.nginx_file]
+type = "file"
+include = ["/var/log/nginx-app/access.log"]
+read_from = "beginning"     # lần đầu gặp file thì đọc từ đầu (các lần sau dùng checkpoint)
+
+# Đọc log của mọi app Python (app-order.log, app-payment.log, ...)
+[sources.app_files]
+type = "file"
+include = ["/var/log/app/*.log"]   # dấu * = mọi file .log -> thêm service mới không cần sửa config
+read_from = "beginning"
+
+# ---------------------------------------------------------------------
+# TRANSFORMS - biến đổi log về CÙNG MỘT CẤU TRÚC (khớp bảng ClickHouse)
+# Ngôn ngữ VRL: "." là sự kiện hiện tại; ".message" là dòng log gốc.
+# Hàm có dấu "!" (vd parse_json!) = nếu lỗi thì dừng xử lý sự kiện đó.
+# Toán tử "??" = nếu vế trái lỗi thì lấy giá trị vế phải (giá trị mặc định).
+# ---------------------------------------------------------------------
+
+[transforms.parse_nginx]
+type = "remap"
+inputs = ["nginx_file"]
+source = '''
+  # 1. Chuyển dòng JSON thành object
+  parsed = parse_json!(string!(.message))
+
+  # 2. Thời gian của log (không lấy giờ Vector đọc file). Lỗi -> dùng giờ hiện tại.
+  #    "%+" = định dạng ISO 8601 / RFC 3339
+  .ts = parse_timestamp(to_string(parsed.time) ?? "", "%+") ?? now()
+
+  # 3. Các trường HTTP
+  status = to_int(parsed.status) ?? 0
+  .status = status
+  .method = to_string(parsed.method) ?? ""
+  .path = to_string(parsed.path) ?? ""
+  .client_ip = to_string(parsed.remote_addr) ?? ""
+  # nginx trả request_time theo GIÂY -> đổi sang mili giây
+  .latency_ms = (to_float(parsed.request_time) ?? 0.0) * 1000.0
+
+  # 4. Gắn tên service và suy ra mức log từ mã HTTP
+  .service = "nginx"
+  .level = if status >= 500 { "ERROR" } else if status >= 400 { "WARN" } else { "INFO" }
+
+  # 5. .message giữ nguyên dòng JSON gốc (để tra cứu chi tiết khi cần)
+'''
+
+[transforms.parse_app]
+type = "remap"
+inputs = ["app_files"]
+source = '''
+  parsed = parse_json!(string!(.message))
+
+  .ts = parse_timestamp(to_string(parsed.time) ?? "", "%+") ?? now()
+  .service = to_string(parsed.service) ?? "unknown"
+  # upcase: chuẩn hóa về chữ hoa (info -> INFO) để lọc cho thống nhất
+  .level = upcase(to_string(parsed.level) ?? "INFO")
+  .latency_ms = to_float(parsed.latency_ms) ?? 0.0
+  .status = 0                         # log app không có mã HTTP
+  # Ghép trace_id vào message để dễ tìm: "[a1b2c3d4] order created"
+  .message = "[" + (to_string(parsed.trace_id) ?? "-") + "] " + (to_string(parsed.msg) ?? "")
+'''

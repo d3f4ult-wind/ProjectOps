@@ -1,0 +1,52 @@
+# =====================================================================
+# aggregator.toml - VECTOR AGGREGATOR (chế độ kafka): đọc Kafka -> ghi ClickHouse
+# ---------------------------------------------------------------------
+# Container "vector-aggregator" (profile kafka). File này đứng 1 mình, không ghép collect.toml.
+#
+#   Kafka topic "logs" ──> [sources.kafka_logs] ──> [sinks.clickhouse]
+#
+# Log trong Kafka đã được agent chuẩn hóa sẵn -> aggregator chỉ việc đọc JSON và ghi.
+# Kiểm tra cú pháp:
+#   docker compose run --rm --no-deps vector-aggregator validate --no-environment /etc/vector/aggregator.toml
+# =====================================================================
+
+data_dir = "/var/lib/vector"      # volume riêng (vector_agg_data), dùng cho disk buffer Ngày 5
+
+[api]
+enabled = true
+address = "0.0.0.0:8686"          # trong container; compose map ra host cổng 8687
+
+# ---------------------------------------------------------------------
+# SOURCE: đọc từ Kafka
+# ---------------------------------------------------------------------
+[sources.kafka_logs]
+type = "kafka"
+bootstrap_servers = "kafka:9092"
+topics = ["logs"]
+# Consumer group: Kafka nhớ "group này đã đọc tới offset nào" cho từng partition.
+# Aggregator tắt rồi bật lại -> đọc tiếp từ offset đã commit, không mất, không trùng (đa số).
+# Xem lag: kafka-consumer-groups.sh --describe --group vector-clickhouse (docs/04)
+group_id = "vector-clickhouse"
+# Lần ĐẦU group chưa có offset -> đọc từ message cũ nhất còn trong topic
+auto_offset_reset = "earliest"
+# Message là JSON -> giải mã thành các trường (ts, service, level, ...)
+decoding.codec = "json"
+
+# ---------------------------------------------------------------------
+# SINK: ghi ClickHouse (giống out-clickhouse.toml)
+# ---------------------------------------------------------------------
+[sinks.clickhouse]
+type = "clickhouse"
+inputs = ["kafka_logs"]
+endpoint = "http://clickhouse:8123"
+database = "logs"
+table = "logs"
+# Kafka source tự thêm trường topic, partition, offset, message_key, headers...
+# -> không có cột tương ứng -> bỏ qua
+skip_unknown_fields = true
+date_time_best_effort = true
+auth.strategy = "basic"
+auth.user = "${CLICKHOUSE_USER}"
+auth.password = "${CLICKHOUSE_PASSWORD}"
+batch.max_events = 1000
+batch.timeout_secs = 2
