@@ -187,7 +187,7 @@ docker compose down -v
 | Ngày 4 | Dashboard + alert cơ bản (**mốc 4 điểm**) | 🔄 Đã có hướng dẫn alert, chờ tạo trên Grafana |
 | Ngày 5 | Tối ưu buffering, retention, query | ⏳ |
 | Ngày 6 | Tinh chỉnh alert, test sự cố, automation | ⏳ |
-| Ngày 7 | Hoàn thiện tài liệu, tập demo (**mốc 5 điểm**) | ⏳ |
+| Ngày 7 | Hoàn thiện tài liệu, tập demo (**mốc 5 điểm**) | 🔄 Đã tạo khung dàn ý `docs/document.txt` |
 
 ---
 

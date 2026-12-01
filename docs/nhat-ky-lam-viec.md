@@ -27,7 +27,7 @@ Mọi lỗi ghi chi tiết vào **`docs/loi-va-cach-xu-ly.md`** (có mẫu sẵn
 | Ngày 4 | Dashboard + alert cơ bản (mốc 4) | 🔄 | Đã viết hướng dẫn 3 alert, chờ tạo trên Grafana |
 | Ngày 5 | Tối ưu buffering / retention / query | ⏳ | |
 | Ngày 6 | Tinh chỉnh alert, test sự cố, automation | ⏳ | |
-| Ngày 7 | Hoàn thiện tài liệu, tập demo (mốc 5) | ⏳ | |
+| Ngày 7 | Hoàn thiện tài liệu, tập demo (mốc 5) | 🔄 | Đã tạo khung dàn ý tại `docs/document.txt` |
 
 **Việc tiếp theo cần làm (theo thứ tự):**
 1. Đọc `docs/03-giai-thich-cau-hinh-moc3.md` để hiểu cấu hình trước khi chạy
@@ -221,6 +221,13 @@ Mọi lỗi ghi chi tiết vào **`docs/loi-va-cach-xu-ly.md`** (có mẫu sẵn
 - Tạo `instructionForNewAI.md` tại thư mục gốc: đề tài, bối cảnh 3 nhiệm vụ, thông tin người dùng & sở thích, môi trường, tiến độ, kiến trúc, thứ tự đọc file, quy ước bắt buộc, bẫy đã gặp, việc tiếp theo, cách bắt đầu phiên mới. Thêm liên kết vào `README.md`.
 - Ghi nhận: mốc 3 đã commit (`42de683`) nhưng **chưa gắn tag** `moc-3diem`, **chưa có** `docs/images/`.
 - **Quy ước:** khi tiến độ thay đổi lớn, cập nhật mục 4 và 9 của `instructionForNewAI.md`.
+
+### Phiên 16 (2026-12-01 11:19): Bắt đầu viết tài liệu chính thức – Tạo khung dàn ý
+- Người dùng quyết định tạm dừng dựng kỹ thuật để viết tài liệu thu hoạch trước.
+- Tạo `docs/document.txt` chứa bộ khung dàn ý 11 chương + 3 phụ lục, viết bằng văn bản thuần (không dùng ký tự định dạng Markdown) để copy-paste trực tiếp sang `.docx`.
+- Mỗi công cụ chính (Vector, Kafka, ClickHouse, Grafana) đều theo cấu trúc 4 lớp: định nghĩa lớn → các khái niệm/thành phần nhỏ và lý do tồn tại → áp dụng thực tế trong project → mối liên hệ với các thành phần khác.
+- Đánh dấu rõ mục `[Đã có dữ liệu]` vs `[Dự kiến / Bổ sung sau]` để người dùng dễ rà soát và bổ sung trước khi viết nội dung chi tiết.
+- **Quyết định 27:** viết tài liệu chính thức vào `docs/document.txt` dưới dạng văn bản thuần (plain text, không ký tự Markdown) để thuận tiện chuyển sang `.docx`.
 
 ---
 

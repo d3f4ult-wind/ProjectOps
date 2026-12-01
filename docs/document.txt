@@ -1,0 +1,397 @@
+BỘ KHUNG DÀN Ý TÀI LIỆU THU HOẠCH
+Đề tài: Deepen centralized log pipeline using Vector, Kafka, ClickHouse, and Grafana
+(Xây dựng, vận hành và tối ưu hệ thống thu thập, xử lý, lưu trữ và giám sát log tập trung)
+
+Ghi chú sử dụng file này:
+- File này là bộ khung dàn ý bằng văn bản thuần (không dùng ký tự định dạng Markdown) để thuận tiện sao chép trực tiếp vào Microsoft Word (.docx).
+- Các mục có đánh dấu [Đã có dữ liệu] là phần đã triển khai hoặc đã kiểm chứng thực tế trong project, có thể viết chi tiết ngay.
+- Các mục có đánh dấu [Dự kiến / Bổ sung sau] là phần thuộc mốc 4 (alert) hoặc mốc 5 (tối ưu, nâng cao Network/Linux). Tùy thời gian thực tế, có thể làm tiếp để bổ sung số liệu hoặc chuyển sang phần Kế hoạch mở rộng.
+- Với mỗi công cụ chính (Vector, Kafka, ClickHouse, Grafana), cấu trúc thống nhất gồm 4 phần: (1) Định nghĩa lớn, (2) Các định nghĩa nhỏ và lý do tồn tại, (3) Áp dụng cấu hình thực tế trong project, (4) Mối liên hệ với các thành phần khác trong pipeline.
+
+
+PHẦN MỞ ĐẦU - THÔNG TIN CHUNG
+
+1. Thông tin báo cáo
+- Tên đề tài (tiếng Anh): Deepen centralized log pipeline using Vector, Kafka, ClickHouse, and Grafana.
+- Mục đích tài liệu: Báo cáo thu hoạch quá trình thiết kế, triển khai, vận hành hệ thống log tập trung và làm tài liệu bàn giao cho người tiếp quản sau.
+- Đối tượng đọc: Quản lý đánh giá kết quả và kỹ sư vận hành mới tiếp nhận hệ thống.
+- Quy ước trình bày: Toàn bộ tài liệu viết bằng tiếng Việt; các thuật ngữ chuyên ngành giữ kèm tiếng Anh gốc để đối chiếu chính xác với tài liệu chính thức (official documentation).
+
+2. Mục lục tổng quan (tự động tạo trong Word bằng Heading 1, 2, 3)
+
+
+CHƯƠNG 1. TỔNG QUAN ĐỀ TÀI VÀ KIẾN TRÚC HỆ THỐNG [Đã có dữ liệu]
+
+1.1. Bối cảnh, đề bài và mục tiêu
+- Bài toán thực tế: Khi hệ thống có nhiều service chạy song song, việc đăng nhập từng máy để đọc từng file log thủ công gây tốn thời gian, khó đối chiếu sự cố và không thể cảnh báo sớm.
+- Yêu cầu đề bài gốc và thang điểm đánh giá (mốc 3 điểm, mốc 4 điểm, mốc 5 điểm).
+- Cách kết hợp 3 nhiệm vụ trong cùng một project:
+  - Nhiệm vụ chính (50%): Xây dựng và vận hành Centralized Log Pipeline.
+  - Nhiệm vụ phụ 1 (25%): Áp dụng kiến thức Mạng máy tính (Network & System) vào giám sát, cấu hình và xử lý sự cố mạng trong hệ thống.
+  - Nhiệm vụ phụ 2 (25%): Áp dụng kiến thức Quản trị Linux (LPI) vào tự động hóa, phân quyền, quản lý tài nguyên và xử lý sự cố.
+- Phạm vi triển khai: Môi trường lab chạy bằng Docker Compose trên máy cá nhân; giải thích vì sao dùng Docker image có sẵn vẫn đúng tinh thần vận hành (App Ops/DevOps: thiết kế kiến trúc, cấu hình, tối ưu, kiểm chứng và xử lý sự cố).
+
+1.2. Kiến trúc tổng thể của hệ thống
+- Sơ đồ kiến trúc hai chế độ hoạt động (chuyển đổi linh hoạt bằng Docker Compose profiles):
+  - Chế độ Direct (Mốc 3): Service sinh log → Vector → ClickHouse → Grafana.
+  - Chế độ Kafka (Mốc 4 và 5): Service sinh log → Vector Agent → Kafka (kèm Kafka UI) → Vector Aggregator → ClickHouse → Grafana.
+- Bảng tóm tắt vai trò từng thành phần trong hệ thống (kèm phiên bản phần mềm cụ thể, không dùng bản latest).
+- Giải thích cơ chế tách 2 chế độ và lý do phải chuyển đổi qua script (tránh chạy song song hai bộ Vector gây ghi trùng log).
+
+1.3. Hành trình của một dòng log từ lúc sinh ra đến khi hiển thị
+- Mô tả từng bước đi thực tế của 1 dòng log mẫu (ví dụ 1 request HTTP 500 từ Nginx hoặc 1 dòng ERROR từ app-order):
+  - Bước 1: Ứng dụng sinh log dạng JSON và ghi ra file trong volume dùng chung.
+  - Bước 2: Vector Agent theo dõi file, đọc dòng mới, parse và chuẩn hóa cấu trúc bằng VRL.
+  - Bước 3: Vector Agent gắn khóa (key = tên service) và đẩy vào Kafka topic logs.
+  - Bước 4: Kafka lưu dữ liệu xuống đĩa theo partition và giữ lại theo chính sách retention.
+  - Bước 5: Vector Aggregator đọc từ Kafka, gom theo lô (batch) và ghi vào bảng ClickHouse, chỉ xác nhận offset sau khi ClickHouse ghi thành công.
+  - Bước 6: ClickHouse lưu dữ liệu theo cột trong các part và nén trên đĩa.
+  - Bước 7: Grafana truy vấn SQL xuống ClickHouse để vẽ biểu đồ và đánh giá luật cảnh báo.
+
+1.4. Các quyết định thiết kế kiến trúc quan trọng
+- Tại sao cần đưa Kafka vào giữa khi Vector đã có cơ chế checkpoint? (Tách rời tầng thu thập và tầng lưu trữ, đệm khi đích gặp sự cố hoặc tải đột biến, khả năng đọc lại dữ liệu cũ, mở rộng thêm nhiều bên tiêu thụ mà không sửa tầng thu thập).
+- Tại sao chọn phân tách Vector thành Agent và Aggregator?
+- Tại sao chọn parse log ngay tại Agent thay vì chờ đến Aggregator?
+- Tại sao chọn ghi log ra file dạng JSON thay vì đọc trực tiếp stdout qua docker.sock?
+- Tại sao lưu thời gian theo chuẩn UTC trong toàn bộ pipeline và chỉ đổi múi giờ khi hiển thị trên Grafana?
+
+
+CHƯƠNG 2. MÔI TRƯỜNG TRIỂN KHAI VÀ TẦNG SINH LOG DEMO [Đã có dữ liệu]
+
+2.1. Tổng quan về Docker và Docker Compose trong project
+- Định nghĩa lớn: Container hóa và Docker Compose là gì, vì sao chọn Docker Compose cho bài lab thay vì nhiều máy ảo riêng lẻ.
+- Các khái niệm nhỏ liên quan trực tiếp đến project:
+  - Image và Container: Khác nhau thế nào; vì sao luôn cố định phiên bản image thay vì dùng latest.
+  - Lưu trữ dữ liệu bền vững: Bind mount và Named volume khác nhau thế nào; tại sao file cấu hình dùng bind mount chỉ đọc (:ro), còn dữ liệu ClickHouse/Kafka/checkpoint dùng named volume.
+  - Mạng ảo Docker Compose: Mạng bridge mặc định, DNS nội bộ (container gọi nhau bằng tên service) và ánh xạ cổng (port mapping).
+  - Giới hạn tài nguyên (memory limits), cơ chế OOM Killer của Linux và mã thoát 137.
+  - Cơ chế phụ thuộc khởi động (depends_on kết hợp healthcheck và service_completed_successfully).
+
+2.2. Các service giả lập sinh log
+- Nginx demo (services/nginx/default.conf): Cách định nghĩa định dạng access log dạng JSON, các đường dẫn giả lập mã phản hồi 200, 403, 404, 500 để kiểm thử dashboard và cảnh báo.
+- Traffic generator (traffic-gen): Tự động gửi request liên tục vào Nginx với tỷ lệ lỗi 5xx nền khoảng 5% để làm mốc so sánh cho cảnh báo.
+- Ứng dụng Python giả lập (app-order và app-payment dùng chung log_generator.py): Sinh log mức INFO, WARN, ERROR kèm độ trễ và mã truy vết (trace_id); điều chỉnh tỷ lệ lỗi linh hoạt qua biến môi trường để giả lập sự cố.
+
+2.3. Mối liên hệ giữa tầng sinh log và tầng thu thập
+- Tách biệt quyền hạn: Service sinh log có quyền ghi vào volume log; Vector chỉ được gắn quyền đọc (:ro) theo nguyên tắc quyền tối thiểu.
+- Cơ chế ghi theo dòng (line-buffered) giúp Vector phát hiện log mới ngay lập tức.
+
+
+CHƯƠNG 3. VECTOR - TẦNG THU THẬP, CHUẨN HÓA VÀ VẬN CHUYỂN LOG [Đã có dữ liệu]
+
+3.1. Định nghĩa lớn: Vector là gì?
+- Khái niệm: Vector là công cụ thu thập, biến đổi và định tuyến dữ liệu quan sát (log, metric) hiệu năng cao.
+- Bản chất hoạt động: Image Vector chỉ là bộ máy thực thi; toàn bộ logic xử lý nằm ở file cấu hình mô tả đồ thị luồng dữ liệu gồm 3 thành phần nối tiếp nhau: Source → Transform → Sink.
+- Phân biệt vai trò: Vector tương đương tầng thu thập và đẩy dữ liệu (giống Promtail, Alloy, Fluent Bit), không phải hệ thống lưu trữ hay vẽ biểu đồ.
+
+3.2. Các khái niệm và thành phần nhỏ trong Vector (và lý do tồn tại)
+- Event (Sự kiện): Cách Vector biểu diễn mỗi dòng log thành một đối tượng dữ liệu có các trường (message, timestamp, host, file...).
+- Source (Nguồn vào): Khâu đọc dữ liệu từ file log hoặc từ Kafka.
+- Transform (Biến đổi): Khâu phân tích, lọc, thêm hoặc xóa trường để làm sạch dữ liệu.
+- Sink (Đầu ra): Khâu đẩy dữ liệu đã xử lý tới đích (Kafka, ClickHouse, hoặc Console để gỡ lỗi).
+- Hai vai trò triển khai: Vector Agent và Vector Aggregator:
+  - Vector Agent là gì, vì sao cần chạy gần service để thu và đẩy nhanh.
+  - Vector Aggregator là gì, vì sao cần một tầng trung gian chuyên đọc từ Kafka, gom lô và ghi xuống kho lưu trữ.
+- Ngôn ngữ VRL (Vector Remap Language):
+  - VRL là gì và tại sao nó là phần cốt lõi của tầng thu thập.
+  - Đặc điểm kiểm tra lỗi ngay lúc khởi động (compile-time safety) giúp chặn lỗi trước khi vận hành thật.
+  - Các hàm phân tích có sẵn (parse_json, parse_syslog, parse_key_value, parse_regex, parse_timestamp...) và nguyên tắc ưu tiên chọn hàm chuyên dụng.
+- Checkpoint và thư mục data_dir:
+  - Checkpoint là gì và tại sao Vector cần lưu vị trí đã đọc trong file.
+  - Giải thích việc chia sẻ chung volume checkpoint giữa chế độ direct và chế độ kafka để chuyển chế độ không bị đọc lại từ đầu hay trùng log.
+- Batching (Gom lô dữ liệu):
+  - Hai tham số batch.max_events và batch.timeout_secs hoạt động như thế nào.
+  - Tại sao bắt buộc phải gom lô khi ghi vào ClickHouse (giảm số kết nối mạng và tránh lỗi quá nhiều part).
+- Buffering (Bộ đệm):
+  - So sánh bộ đệm trong RAM (memory buffer - mặc định, nhanh nhưng mất khi sập) và bộ đệm trên đĩa (disk buffer - bền hơn khi đích chết).
+- End-to-End Acknowledgements (Xác nhận đầu-cuối):
+  - Cơ chế hoạt động: Nguồn chỉ xác nhận đã xử lý xong (commit offset với Kafka) sau khi đích (ClickHouse) xác nhận đã ghi thành công.
+  - Tầm quan trọng thực tế đối với bài toán chống mất log (liên hệ Lỗi #4 trong Chương 9).
+- Cơ chế thay biến môi trường (Interpolation) trong file cấu hình:
+  - Cách truyền thông tin nhạy cảm (tài khoản, mật khẩu) từ .env vào cấu hình Vector.
+  - Bẫy kỹ thuật thực tế: Vector thay biến trên toàn bộ văn bản file kể cả dòng chú thích (comment).
+- Công cụ kiểm tra và gỡ lỗi: Lệnh vector validate, API trạng thái (/health), vector top và vector tap.
+
+3.3. Thiết kế cấu hình Vector thực tế trong project
+- Kiến trúc tách file cấu hình để tránh lặp mã:
+  - collect.toml: Phần thu thập và chuẩn hóa VRL dùng chung.
+  - out-clickhouse.toml: Đầu ra cho chế độ direct.
+  - out-kafka.toml: Đầu ra cho Vector Agent ở chế độ kafka.
+  - aggregator.toml: Cấu hình độc lập cho Vector Aggregator.
+- Phân tích chi tiết các quy tắc chuẩn hóa dữ liệu (đưa log Nginx và log App khác nhau về cùng một bộ trường thống nhất: ts, service, level, message, status, method, path, latency_ms, client_ip).
+- Cách thức thêm một nguồn log mới vào hệ thống (quy trình 7 bước, ví dụ mở rộng sang log firewall hoặc syslog).
+
+3.4. Mối liên hệ của Vector với các thành phần khác
+- Với tầng sinh log: Đọc file từ volume chung theo quyền chỉ đọc.
+- Với Kafka: Vector Agent đóng vai trò Producer (đẩy message có key = service); Vector Aggregator đóng vai trò Consumer (thuộc consumer group vector-clickhouse).
+- Với ClickHouse: Ghi dữ liệu qua giao thức HTTP (cổng 8123) theo từng lô, bật skip_unknown_fields và date_time_best_effort để tương thích cấu trúc bảng.
+
+
+CHƯƠNG 4. APACHE KAFKA - TẦNG HÀNG ĐỢI VÀ LƯU CHUYỂN DÒNG LOG [Đã có dữ liệu]
+
+4.1. Định nghĩa lớn: Apache Kafka là gì?
+- Khái niệm: Kafka là nền tảng truyền tải luồng sự kiện phân tán (distributed event streaming platform).
+- Bản chất cốt lõi: Kafka là một sổ ghi chỉ nối thêm phân tán lưu trên đĩa (distributed, partitioned, replicated commit log), không phải hàng đợi kiểu truyền thống nơi đọc xong là xóa.
+- Ý nghĩa trong log pipeline: Đóng vai trò vùng đệm trung gian chịu tải, tách rời bên gửi và bên nhận, cho phép lưu trữ tạm có thời hạn và đọc lại dữ liệu khi cần.
+
+4.2. Các khái niệm và thành phần nhỏ trong Kafka (và lý do tồn tại)
+- Broker và Cluster: Máy chủ lưu trữ và phục vụ dữ liệu Kafka.
+- KRaft và Controller:
+  - Siêu dữ liệu (metadata) của cluster là gì.
+  - Tại sao kiến trúc KRaft ra đời để thay thế ZooKeeper; cơ chế bầu chọn Raft (quorum) và cấu hình 1 node kiêm hai vai trò broker + controller trong lab.
+- Topic, Partition, Offset và Message Key:
+  - Topic: Tên luồng dữ liệu logic (topic logs trong project).
+  - Partition: Đơn vị chia nhỏ của topic để ghi và đọc song song; mỗi partition là một chuỗi có thứ tự độc lập lưu thành các file segment trên đĩa.
+  - Offset: Số thứ tự tăng dần duy nhất của mỗi message trong một partition.
+  - Message Key và cơ chế băm (hash): Tại sao Kafka chỉ đảm bảo thứ tự trong từng partition, và lý do project chọn key = service để giữ đúng thứ tự thời gian log của từng dịch vụ.
+- Producer, Consumer, Consumer Group và Rebalance:
+  - Producer (bên ghi) và Consumer (bên đọc).
+  - Consumer Group: Cơ chế chia tải đọc song song; nguyên tắc một partition chỉ giao cho đúng một consumer trong cùng một group (vì sao số partition quyết định mức song song tối đa).
+  - Rebalance: Quá trình chia lại partition khi consumer tham gia hoặc rời khỏi group.
+  - Độc lập giữa các group khác nhau: Lý do có thể thêm hệ thống tiêu thụ log mới mà không ảnh hưởng đến luồng vào ClickHouse.
+- Consumer Lag (Độ trễ tiêu thụ):
+  - Công thức: LAG = LOG-END-OFFSET trừ CURRENT-OFFSET.
+  - Tại sao Consumer Lag là chỉ số sức khỏe quan trọng nhất của pipeline có Kafka.
+- Offset Commit và Ngữ nghĩa giao nhận (Delivery Semantics):
+  - Phân biệt vị trí đang đọc (position) và vị trí đã xác nhận lưu (committed offset).
+  - Ba mức độ đảm bảo: At-most-once (có thể mất, không trùng), At-least-once (không mất, có thể trùng), Exactly-once (đúng một lần).
+  - Mối liên hệ trực tiếp giữa thời điểm commit offset và tùy chọn acknowledgements trong Vector Aggregator.
+- Retention và khả năng Replay (Đọc lại):
+  - Cơ chế xóa theo thời gian (retention.ms) hoặc dung lượng (retention.bytes) theo từng file segment, không phụ thuộc đã có ai đọc hay chưa.
+  - Chính sách cleanup.policy=delete (dùng cho log) khác với compact.
+- Replication Factor, Leader, Follower, ISR và acks:
+  - Cơ chế nhân bản bảo vệ dữ liệu khi broker gặp sự cố.
+  - Sự đánh đổi giữa độ an toàn và tốc độ qua tham số acks (0, 1, all).
+  - Ghi nhận rõ giới hạn của môi trường lab (1 broker, replication factor = 1).
+- Listeners và Advertised Listeners (Kiến trúc mạng 2 bước):
+  - Tại sao client kết nối Kafka theo quy trình 2 bước (hỏi metadata rồi kết nối lại theo địa chỉ quảng bá).
+  - Phân biệt listener INTERNAL (kafka:9092 cho nội bộ Docker), EXTERNAL (localhost:29092 cho máy Windows) và CONTROLLER (9093 cho nội bộ KRaft).
+- Quản trị topic và quan sát trực quan:
+  - Container kafka-init và lý do tắt tính năng tự động tạo topic (auto-create).
+  - Kafka UI: Công cụ giao diện web theo dõi topic, message, partition, consumer group và lag.
+
+4.3. Thiết kế cấu hình Kafka thực tế trong project
+- Tổng hợp các thông số chính đã cấu hình (phiên bản 3.9.0, 3 partition, retention 24 giờ, JVM heap 512m, giới hạn RAM 1g).
+- Phân tích kết quả quan sát thực tế trên topic logs (phân bố offset giữa 3 partition khớp với tốc độ sinh log của nginx, app-order, app-payment).
+
+4.4. Mối liên hệ với các thành phần khác và Kiểm chứng thực tế
+- Mối liên hệ giữa Kafka với Vector Agent, Vector Aggregator và ClickHouse.
+- Kết quả thực nghiệm tắt ClickHouse (trước và sau khi bật acknowledgements): Bảng số liệu CURRENT-OFFSET, LOG-END-OFFSET và LAG tại 3 thời điểm (vừa tắt, tắt 1-2 phút, bật lại) chứng minh Kafka giữ log an toàn đúng thiết kế.
+
+
+CHƯƠNG 5. CLICKHOUSE - TẦNG LƯU TRỮ VÀ TRUY VẤN PHÂN TÍCH LOG [Đã có dữ liệu nền + v1; v2 bổ sung ở Mốc 5]
+
+5.1. Định nghĩa lớn: ClickHouse là gì?
+- Khái niệm: ClickHouse là hệ quản trị cơ sở dữ liệu hướng cột (column-oriented DBMS) mã nguồn mở chuyên cho bài toán phân tích trực tuyến (OLAP).
+- So sánh bản chất OLAP (lưu theo cột - ClickHouse) và OLTP (lưu theo dòng - MySQL/PostgreSQL):
+  - Cách tổ chức dữ liệu trên đĩa, khả năng nén cao và tốc độ tổng hợp hàng triệu dòng log.
+  - Điểm đánh đổi: Chậm và tốn tài nguyên khi sửa hoặc xóa lẻ từng dòng.
+  - Tại sao đặc tính của dữ liệu log (ghi một lần, không sửa, truy vấn tổng hợp theo thời gian) hoàn toàn phù hợp với ClickHouse.
+
+5.2. Các khái niệm và thành phần nhỏ trong ClickHouse (và lý do tồn tại)
+- MergeTree Engine, Data Part và Background Merge:
+  - Mỗi lệnh INSERT tạo ra một part bất biến (immutable) trên đĩa đã được sắp xếp sẵn.
+  - Cơ chế gộp part chạy nền (merge) tương tự LSM-tree.
+  - Nguyên nhân gây lỗi Too many parts nếu ghi lẻ từng dòng và sự cần thiết của cơ chế gom lô ở Vector.
+- ORDER BY (Khóa sắp xếp) và Chỉ mục chính dạng thưa (Sparse Primary Index):
+  - Khái niệm granule (mỗi khối 8.192 dòng) và mark: Vì sao chỉ mục nằm gọn trong RAM và bỏ qua nhanh các khối không khớp.
+  - Sự khác biệt quan trọng với cơ sở dữ liệu quan hệ: ORDER BY trong ClickHouse KHÔNG phải khóa duy nhất (không chặn dữ liệu trùng lặp, liên hệ với cơ chế at-least-once của pipeline).
+  - Tác động của thứ tự cột trong ORDER BY đối với hiệu năng truy vấn lọc theo service và level.
+- PARTITION BY (Phân vùng dữ liệu):
+  - Vai trò chính: Quản lý vòng đời dữ liệu theo ngày (toDate(ts)), hỗ trợ xóa nhanh cả phân vùng và bỏ qua phân vùng khi lọc thời gian (partition pruning).
+  - Tại sao chia phân vùng quá nhỏ (theo giờ hoặc theo service) lại gây hại cho hiệu năng.
+- Kiểu dữ liệu và nén cột (LowCardinality và Codec):
+  - Cơ chế nén độc lập từng cột (LZ4, ZSTD, Delta).
+  - LowCardinality(String) (mã hóa từ điển): Hoạt động thế nào, phù hợp với cột nào (service, level, method, host) và không phù hợp với cột nào (message, client_ip, path).
+- TTL (Time To Live - Chính sách tự động xóa log cũ):
+  - Cách khai báo lưu trữ theo thời hạn (ví dụ 7 ngày).
+  - Bản chất thực thi: TTL chạy trong lúc merge (tham số merge_with_ttl_timeout mặc định 4 giờ), nên dữ liệu hết hạn không biến mất ngay lập tức; kết hợp ttl_only_drop_parts để xóa nguyên part nhẹ nhàng.
+- Thao tác UPDATE / DELETE (Mutation và Lightweight Delete):
+  - Vì sao sửa/xóa truyền thống (mutation) phải viết lại toàn bộ part rất nặng.
+  - Bài học vận hành: Luôn dùng TTL hoặc drop partition thay vì lệnh DELETE để dọn log.
+- Materialized View (Khung nhìn vật lý tăng dần):
+  - Bản chất: Là một trigger chạy ngay lúc INSERT dữ liệu mới để tính toán tổng hợp sẵn sang bảng đích (dùng SummingMergeTree hoặc AggregatingMergeTree).
+  - Lưu ý quan trọng: Không tự động tính lại dữ liệu đã tồn tại trước khi tạo view.
+- Skip Index (Chỉ mục phụ bỏ qua khối):
+  - Cơ chế tóm tắt dữ liệu theo khối (minmax, set, bloom_filter, tokenbf_v1).
+  - Ghi nhận cập nhật phiên bản từ tài liệu chính thức: tokenbf_v1 hoạt động trên ClickHouse 25.3 của project nhưng bị đánh dấu lỗi thời (deprecated) từ bản 26.2 để chuyển sang text index.
+- Các bảng hệ thống dùng để quan sát và đo hiệu năng:
+  - system.parts (theo dõi số part, số dòng, dung lượng), system.columns (tỷ lệ nén từng cột), system.query_log (thời gian chạy, read_rows, read_bytes) và câu lệnh EXPLAIN indexes = 1.
+- Hai giao thức kết nối: Cổng 8123 (HTTP - Vector dùng) và cổng 9000 (Native TCP - Grafana và clickhouse-client dùng).
+
+5.3. Thiết kế cơ sở dữ liệu và lược đồ (Schema) trong project
+- Phân tích bảng logs.logs phiên bản 1 (01-schema.sql): Ý nghĩa từng cột, kiểu dữ liệu, và lý do cố ý giữ cấu trúc đơn giản (ORDER BY ts, chưa partition/TTL/LowCardinality) để làm mốc đo so sánh.
+- Định hướng / thiết kế bảng phiên bản 2 tối ưu [Dự kiến / Bổ sung sau]: LowCardinality, PARTITION BY toDate(ts), ORDER BY (service, level, ts), TTL 7 ngày, Skip Index và Materialized View tổng hợp theo phút.
+
+5.4. Mối liên hệ của ClickHouse với các thành phần khác
+- Với Vector: Nhận dữ liệu theo lô qua HTTP; xử lý trường thừa bằng skip_unknown_fields và định dạng thời gian bằng date_time_best_effort.
+- Với Grafana: Phục vụ truy vấn phân tích qua giao thức Native TCP trên cổng 9000; thiết lập giới hạn mở file (ulimit nofile) của Linux để đảm bảo ổn định khi nhiều part hoạt động.
+
+
+CHƯƠNG 6. GRAFANA - TẦNG TRỰC QUAN HÓA VÀ CẢNH BÁO [Dashboard: Đã có dữ liệu; Alert: Dự kiến / Bổ sung sau]
+
+6.1. Định nghĩa lớn: Grafana là gì?
+- Khái niệm: Grafana là nền tảng trực quan hóa dữ liệu, giám sát và cảnh báo tập trung.
+- Bản chất hoạt động: Grafana không lưu trữ dữ liệu log; mọi biểu đồ và luật cảnh báo đều hoạt động bằng cách gửi câu truy vấn trực tiếp xuống nguồn dữ liệu (ClickHouse) và hiển thị kết quả trả về.
+
+6.2. Các khái niệm và thành phần nhỏ trong Grafana (và lý do tồn tại)
+- Datasource và Plugin:
+  - Cách kết nối ClickHouse thông qua plugin chính thức grafana-clickhouse-datasource.
+- Explore và Dashboard:
+  - Phân biệt mục đích sử dụng: Explore dùng để truy vấn nhanh và gỡ lỗi; Dashboard dùng để giám sát cố định, theo dõi tổng quan và bàn giao.
+  - Các dạng hiển thị (Visualization): Time series (biểu đồ chuỗi thời gian), Pie chart (tỷ lệ phân bố), Table / Logs (danh sách chi tiết) và lý do phải chọn đúng kiểu theo cấu trúc kết quả truy vấn (liên hệ Lỗi #3).
+- Macro truy vấn và Múi giờ:
+  - Vai trò của $__timeFilter(ts) và $__timeInterval(ts) trong việc tự động đồng bộ câu SQL theo khoảng thời gian người dùng chọn.
+  - Tham số Min interval để tránh biểu đồ quá dày đặc.
+  - Thiết lập múi giờ hiển thị Asia/Ho_Chi_Minh trong khi dữ liệu gốc lưu UTC.
+- Provisioning (Cấp phát cấu hình từ file):
+  - Tại sao phải lưu cấu hình datasource (YAML), dashboard (JSON) và alert rules (YAML) thành file đưa vào Git thay vì chỉ thao tác bằng tay trên giao diện web.
+- Hệ thống cảnh báo (Alerting):
+  - Alert Rule và Evaluation Group (chu kỳ đánh giá).
+  - Vòng đời trạng thái cảnh báo: Normal → Pending (khoảng chờ for để chống báo ảo) → Firing (phát cảnh báo) → Resolved (đã khắc phục).
+  - Xử lý ngoại lệ No data và Error (cực kỳ quan trọng để phát hiện khi chính ClickHouse hoặc pipeline bị chết).
+  - Multi-dimensional alert: Một luật cảnh báo có thể phát thông báo riêng cho từng service dựa vào cột nhóm.
+  - Contact Point (kênh nhận thông báo, ví dụ Telegram Bot) và Notification Policy (chính sách định tuyến thông báo).
+
+6.3. Thiết kế Dashboard trong project [Đã có dữ liệu]
+- Dashboard tổng hợp ProjectOps - Log Overview (projectops-log-overview.json): Lý do gộp 4 bảng rời thành 1 màn hình tổng quan duy nhất, cấu hình mặc định (1 giờ gần nhất, tự làm mới 30 giây).
+- Giải thích mục đích, kiểu biểu đồ và câu lệnh SQL của từng panel:
+  - Panel 1: Lưu lượng log theo từng service theo thời gian (Time series).
+  - Panel 2: Phân bố log theo mức độ INFO / WARN / ERROR (Pie chart).
+  - Panel 3: Tỷ lệ lỗi HTTP 5xx của Nginx theo thời gian (Time series).
+  - Panel 4: Danh sách log mức ERROR mới nhất phục vụ tra cứu nhanh (Table).
+
+6.4. Thiết kế hệ thống cảnh báo [Dự kiến / Bổ sung sau]
+- Cấu hình kênh nhận thông báo Telegram (lưu ý bảo mật không lộ token lên Git).
+- Chi tiết 3 luật cảnh báo cơ bản (Mốc 4):
+  - Rule 1: Tỷ lệ lỗi 5xx của Nginx vượt 15% duy trì 2 phút (so với mức nền 5%).
+  - Rule 2: Không phát sinh log mới trong 2 phút (phát hiện đứt gãy pipeline, bật cảnh báo khi No data/Error).
+  - Rule 3: Số lượng log ERROR của ứng dụng vượt 30 lỗi/phút duy trì 2 phút (tách riêng từng service).
+- Kế hoạch cảnh báo nâng cao (Mốc 5): Cảnh báo Consumer Lag của Kafka, độ trễ p95 của Nginx và lỗi ghi của Vector.
+- Kết quả kiểm thử giả lập sự cố (trạng thái Pending → Firing → Resolved) và xuất cấu hình provisioning.
+
+
+CHƯƠNG 7. HƯỚNG DẪN TRIỂN KHAI VÀ VẬN HÀNH (RUNBOOK CƠ BẢN) [Đã có dữ liệu]
+
+7.1. Yêu cầu hệ thống và chuẩn bị môi trường
+- Cấu hình phần cứng và phần mềm đã kiểm chứng trên máy triển khai (Windows 11, Docker Desktop WSL2, RAM cấp cho Docker 7.6 GB, PowerShell 5.1).
+- Bảng quy hoạch toàn bộ các cổng (port) sử dụng trong hệ thống.
+- Sử dụng script check-env.ps1 để kiểm tra sẵn sàng trước khi triển khai.
+
+7.2. Quy trình khởi chạy từ đầu
+- Tạo file biến môi trường .env từ .env.example (quy ước bảo mật không đẩy .env lên Git và lưu định dạng UTF-8 không BOM).
+- Tải trước các Docker image ổn định bằng script pull-images.ps1 (tải tuần tự, có thử lại).
+- Kiểm tra cú pháp cấu hình trước khi chạy thật (docker compose config và vector validate).
+
+7.3. Quy trình chuyển đổi chế độ và kiểm tra từng chặng
+- Chuyển đổi giữa chế độ direct và kafka bằng script switch-mode.ps1.
+- Checklist các lệnh kiểm tra nhanh dọc theo pipeline: trạng thái container, API Vector, topic và consumer lag Kafka, truy vấn đếm log ClickHouse, giao diện Kafka UI và Grafana.
+- Quy tắc dừng và dọn dẹp an toàn (phân biệt docker compose down giữ dữ liệu và docker compose down -v xóa toàn bộ volume).
+
+
+CHƯƠNG 8. TỐI ƯU HÓA HỆ THỐNG VÀ ĐÁNH GIÁ HIỆU NĂNG (MỐC 5) [Một phần đã có dữ liệu; phần đo đạc bổ sung sau]
+
+8.1. Tối ưu độ bền dữ liệu và băng thông truyền tải
+- Đã hoàn thành: Bật End-to-End Acknowledgements trên Vector Aggregator để đảm bảo không mất log khi ClickHouse gặp sự cố.
+- Dự kiến bổ sung: Bật Disk Buffer cho Vector, bật nén LZ4 trên Kafka sink và loại bỏ các trường thừa (file, source_type, timestamp) ngay tại Vector Agent; đo so sánh dung lượng mạng trước/sau.
+
+8.2. Tối ưu chính sách lưu trữ (Retention)
+- Đã hoàn thành: Thiết lập retention 24 giờ trên Kafka topic logs.
+- Dự kiến bổ sung: Thiết lập phân vùng theo ngày và TTL 7 ngày kèm ttl_only_drop_parts trên ClickHouse.
+
+8.3. Tối ưu hiệu năng truy vấn ClickHouse và so sánh số liệu trước/sau
+- Phương pháp đo đạc khách quan bằng system.query_log (chỉ số read_rows, read_bytes, query_duration_ms), system.columns và EXPLAIN indexes = 1.
+- Bảng so sánh kết quả giữa bảng v1 (chưa tối ưu) và bảng v2 (LowCardinality, ORDER BY tối ưu, Partition, Skip Index, Materialized View).
+
+8.4. Tinh chỉnh cảnh báo và kiểm thử chịu lỗi (Chaos Testing)
+- Tổng hợp kết quả tinh chỉnh ngưỡng, thời gian pending và thử nghiệm gây lỗi có chủ đích.
+
+
+CHƯƠNG 9. NHẬT KÝ SỰ CỐ, XỬ LÝ LỖI VÀ RUNBOOK KHẮC PHỤC [Đã có dữ liệu]
+
+9.1. Bảng tổng hợp các sự cố thực tế đã gặp
+- Tổng hợp đầy đủ 4 lỗi đã xảy ra và xử lý thành công trong quá trình triển khai (từ Lỗi #1 đến Lỗi #4).
+
+9.2. Phân tích chi tiết từng sự cố (Hiện tượng → Điều tra → Nguyên nhân → Cách sửa → Kiểm chứng → Bài học)
+- Lỗi #1: Lỗi tải Docker image (EOF từ CDN Docker Hub) và lỗ hổng kiểm tra mã thoát trong script switch-mode.ps1.
+- Lỗi #2: Vector báo thiếu biến môi trường do cơ chế thay biến áp dụng cả trên dòng chú thích (comment).
+- Lỗi #3: Panel trên Grafana báo lỗi Data is missing a number field do chọn sai kiểu hiển thị (phân biệt lỗi dữ liệu và lỗi hiển thị).
+- Lỗi #4: Rủi ro mất log do Vector Aggregator commit offset Kafka trước khi ghi thành công vào ClickHouse (phát hiện nhờ phép thử tắt ClickHouse và kiểm chứng bằng số liệu LAG).
+
+9.3. Runbook xử lý sự cố vận hành thường gặp
+- Tình huống 1: ClickHouse ngừng hoạt động (cách nhận diện qua LAG, giữ an toàn dữ liệu và khôi phục).
+- Tình huống 2: Consumer Lag tăng cao liên tục dù ClickHouse vẫn sống.
+- Tình huống 3: Dashboard Grafana bị đứt đoạn hoặc mất log mới (phân biệt máy tạm tắt với pipeline bị gãy).
+- Tình huống 4: Lỗi kết nối Kafka từ máy host (sai advertised listeners) hoặc lỗi cluster.id khi khởi động.
+- Tình huống 5: Container bị tắt đột ngột với mã thoát 137 (thiếu RAM / OOM Killer).
+
+
+CHƯƠNG 10. ÁP DỤNG KIẾN THỨC MẠNG MÁY TÍNH VÀ QUẢN TRỊ LINUX [Đã có phần thực tế gặp trong project; phần nâng cao bổ sung sau]
+
+10.1. Kiến thức Mạng máy tính (Network & System) áp dụng trong project
+- Phần A - Các kiến thức đã vận dụng thực tế (kèm phân tích theo tầng OSI và vị trí trong project):
+  - Mạng bridge ảo Docker, địa chỉ IP nội bộ và DNS nội bộ phân giải tên service.
+  - Ánh xạ cổng (Port mapping / NAT) và sự khác nhau giữa lắng nghe trên 0.0.0.0 và 127.0.0.1.
+  - Giao thức tầng ứng dụng và tầng vận chuyển: HTTP (cổng 8123, mã trạng thái 2xx/4xx/5xx, healthcheck HTTP) so với giao thức TCP riêng (ClickHouse Native 9000, Kafka nhị phân 9092).
+  - Kiến trúc kết nối hai bước của Kafka (listeners và advertised listeners).
+  - Chẩn đoán sự cố mạng thực tế qua Lỗi #1 (DNS, CDN, HTTPS cổng 443, kết nối TCP/TLS bị ngắt EOF, signed URL).
+  - Tối ưu lưu lượng mạng thông qua cơ chế gom lô (batching).
+- Phần B - Các hạng mục áp dụng chuyên sâu [Dự kiến / Bổ sung sau]:
+  - Khảo sát sơ đồ mạng thực tế bằng công cụ mạng (subnet, gateway, /etc/resolv.conf, ss -tlnp).
+  - Bắt gói tin (tcpdump) minh họa quá trình gửi batch qua mạng.
+  - Thu hẹp bề mặt tấn công: giới hạn các cổng nội bộ về 127.0.0.1 thay vì mở 0.0.0.0.
+  - Phân đoạn mạng (Network segmentation): tách mạng ingest và storage.
+  - Tối ưu băng thông bằng nén dữ liệu và phát hiện sự cố mạng bằng cảnh báo độ trễ.
+
+10.2. Kiến thức Quản trị Linux (LPI) áp dụng trong project
+- Phần A - Các kiến thức đã vận dụng thực tế:
+  - Quy chuẩn ký tự xuống dòng LF trên Linux so với CRLF trên Windows (.gitattributes và tránh lỗi thực thi script).
+  - Giới hạn tài nguyên cấp hệ điều hành: ulimit -n (nofile) cho ClickHouse, quản lý bộ nhớ (OOM Killer, exit code 137) và JVM heap cho Kafka.
+  - Biến môi trường, cơ chế nội suy biến và ký tự thoát.
+  - Hệ thống tệp tin và gắn kết (Mount): Bind mount so với Named volume, phân quyền chỉ đọc (:ro), quyền sở hữu người dùng/nhóm (uid/gid) và lý do tạm dùng root cho Kafka trong lab.
+  - Tự động hóa vận hành: Mã thoát tiến trình (exit code), cơ chế thử lại (retry) trong script và điều kiện khởi động tuần tự.
+- Phần B - Các hạng mục quản trị Linux chuyên sâu [Dự kiến / Bổ sung sau]:
+  - Xoay vòng file log bằng logrotate và kiểm chứng Vector đọc tiếp không mất/trùng theo inode.
+  - Loại bỏ quyền root trên container Kafka bằng cách phân quyền đúng uid/gid cho volume.
+  - Viết script Bash tự động kiểm tra sức khỏe (healthcheck.sh) và sao lưu ClickHouse (backup-clickhouse.sh) chạy định kỳ qua cron.
+  - Thực hành chẩn đoán tiến trình và tài nguyên trực tiếp trong Linux container (ps, top, free, df, du, /proc).
+
+
+CHƯƠNG 11. SO SÁNH PHƯƠNG ÁN, HẠN CHẾ VÀ HƯỚNG PHÁT TRIỂN [Đã có dữ liệu]
+
+11.1. So sánh với các giải pháp và kiến trúc thay thế
+- Tầng thu thập: Vector so với Fluent Bit, Promtail/Alloy và Logstash.
+- Tầng lưu trữ và phân tích: ClickHouse so với Elasticsearch (ELK Stack) và Grafana Loki (LGTM Stack).
+- Cách kết nối Kafka vào ClickHouse: Dùng Vector Aggregator so với dùng ClickHouse Kafka Table Engine tích hợp sẵn.
+
+11.2. Hạn chế hiện tại của hệ thống (phạm vi môi trường lab)
+- Kafka chạy đơn lẻ 1 broker, replication factor = 1 (không có dự phòng khi hỏng node hoặc hỏng đĩa).
+- Container Kafka hiện chạy bằng quyền root (user 0:0) do vấn đề quyền thư mục volume.
+- Các cổng dịch vụ nội bộ đang ánh xạ trên 0.0.0.0 (máy khác cùng mạng nội bộ có thể truy cập được).
+- Chưa bật mã hóa đường truyền (TLS) và xác thực SASL giữa các thành phần.
+- Chưa có cơ chế sao lưu định kỳ tự động và phục hồi thảm họa (backup/restore) cho ClickHouse.
+- Cơ chế at-least-once có thể phát sinh một vài dòng log trùng lặp khi Vector Aggregator khởi động lại đột ngột (do ClickHouse không chặn khóa trùng).
+
+11.3. Hướng phát triển lên môi trường Production
+- Triển khai cụm Kafka tối thiểu 3 broker và 3 controller KRaft (replication factor = 3, min.insync.replicas = 2, acks = all).
+- Triển khai ClickHouse theo mô hình cụm phân tán có nhân bản (ReplicatedMergeTree kết hợp ClickHouse Keeper).
+- Bổ sung bảo mật mạng toàn diện (TLS/mTLS, SASL, phân đoạn mạng, giới hạn truy cập, bỏ quyền root).
+- Bổ sung giám sát chính hạ tầng log pipeline (Prometheus/Vector internal metrics, Kafka exporter) và tự động hóa triển khai bằng CI/CD hoặc Kubernetes.
+
+
+PHỤ LỤC
+
+Phụ lục A. Bảng tra cứu thuật ngữ chuyên ngành (Tiếng Anh - Tiếng Việt - Giải thích ngắn)
+Phụ lục B. Danh mục tài liệu tham khảo chính thức (Official Documentation kèm phiên bản sử dụng và ngày đối chiếu)
+- Vector 0.46.1 (vector.dev)
+- Apache Kafka 3.9.0 (kafka.apache.org/39)
+- ClickHouse 25.3 (clickhouse.com/docs)
+- Grafana 11.6.0 (grafana.com/docs)
+Phụ lục C. Danh sách hình ảnh minh chứng cần chụp và chèn vào bản Word
+- Sơ đồ kiến trúc tổng thể (2 chế độ) và sơ đồ mạng.
+- Ảnh chụp trạng thái container (docker compose ps) ở chế độ direct và kafka.
+- Ảnh chụp giao diện Kafka UI (topic logs, 3 partition, danh sách message đã parse).
+- Ảnh chụp kết quả kiểm chứng tắt ClickHouse (LAG trước, trong và sau khi khôi phục).
+- Ảnh chụp Dashboard ProjectOps - Log Overview trên Grafana (đủ 4 panel).
+- Ảnh chụp cảnh báo Telegram (Normal → Pending → Firing → Resolved) nếu hoàn thiện mốc 4.
+- Ảnh chụp bảng số liệu đo hiệu năng query trước và sau tối ưu nếu hoàn thiện mốc 5.
