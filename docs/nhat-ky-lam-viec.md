@@ -23,7 +23,7 @@ Mọi lỗi ghi chi tiết vào **`docs/loi-va-cach-xu-ly.md`** (có mẫu sẵn
 |---|---|---|---|
 | Ngày 1 | Chuẩn bị môi trường, khung project, tài liệu học | ✅ | |
 | Ngày 2 | Mốc 3 điểm: Vector → ClickHouse → Grafana | 🔄 | Pipeline chạy, dashboard xong; còn screenshot + commit + tag |
-| Ngày 3 | Thêm Kafka | 🔄 | Đã viết config chế độ kafka, **CHƯA chạy thử** |
+| Ngày 3 | Thêm Kafka | ✅ | Chế độ kafka chạy, đã kiểm chứng Kafka giữ log khi ClickHouse chết (Lỗi #4) |
 | Ngày 4 | Dashboard + alert cơ bản (mốc 4) | 🔄 | Đã viết hướng dẫn 3 alert, chờ tạo trên Grafana |
 | Ngày 5 | Tối ưu buffering / retention / query | ⏳ | |
 | Ngày 6 | Tinh chỉnh alert, test sự cố, automation | ⏳ | |
@@ -164,6 +164,7 @@ Mọi lỗi ghi chi tiết vào **`docs/loi-va-cach-xu-ly.md`** (có mẫu sẵn
 | 2026-11-27 | Tải image lỗi EOF; script báo "Xong" sai | Lỗi #1 |
 | 2026-11-30 | Vector validate: thiếu biến môi trường tên "..." (do comment) | Lỗi #2 |
 | 2026-11-30 | Panel 2, 4 báo "Data is missing a number field" | Lỗi #3 |
+| 2026-12-01 | Rủi ro mất log: aggregator commit offset trước khi ghi ClickHouse | Lỗi #4 |
 
 ---
 
@@ -185,6 +186,41 @@ Mọi lỗi ghi chi tiết vào **`docs/loi-va-cach-xu-ly.md`** (có mẫu sẵn
 - 4 file gốc chuyển sang `docs/_archive/grafana-dashboard-tung-panel/` (không xóa).
 - **Quyết định 25:** 1 dashboard tổng hợp thay vì 4 dashboard rời: demo nhìn 1 màn hình là thấy toàn cảnh; dễ quản lý bằng 1 file.
 - Tiếp theo: kiểm tra dashboard gộp trên Grafana, xóa 4 dashboard cũ trên giao diện, screenshot → commit → `git tag moc-3diem`.
+
+### Phiên 10 (2026-11-30 22:03): Tài liệu kiến thức
+- Tạo `docs/05-vector-cau-hinh-va-vrl.md`: bản chất source → transform → sink, VRL, các hàm parse, quy trình thêm nguồn log, công cụ gỡ lỗi (`validate`, `top`, `tap`, playground, unit test).
+- Tạo `docs/ghi-chu-viet-tai-lieu.md`: gom 10 ý quan trọng từ các buổi hỏi đáp để đưa vào tài liệu cuối.
+
+### Phiên 11 (2026-11-30 22:07): Nguyên tắc "hiểu bản chất"
+- Bổ sung *Nguyên tắc số 0* vào `docs/ghi-chu-viet-tai-lieu.md`: checklist những gì phải tự giải thích được về Kafka, ClickHouse, Grafana, Docker + 5 câu hỏi bẫy. Thêm lưu ý #6 vào README.
+- Dự kiến viết `docs/06` (bản chất Kafka) và `docs/07` (bản chất ClickHouse) theo mẫu `docs/05`.
+
+### Phiên 12 (2026-11-30 22:11): Tài liệu bản chất Kafka + ClickHouse, đối chiếu official
+- Tra cứu tài liệu official (kafka.apache.org/39, clickhouse.com/docs, vector.dev) trước khi viết.
+- Tạo `docs/06-ban-chat-kafka.md` (10 mục) và `docs/07-ban-chat-clickhouse.md` (11 mục): mỗi mục có giải thích, áp dụng vào project, lệnh tự quan sát, thuật ngữ EN, link official.
+- **Phát hiện 1:** Vector aggregator chưa bật *end-to-end acknowledgements* → có thể mất log khi aggregator chết (trước đó ghi chú sai là at-least-once). Đã đính chính trong `ghi-chu-viet-tai-lieu.md`, thêm vào checklist mức 5 (`docs/00`).
+- **Phát hiện 2:** `tokenbf_v1` deprecated từ ClickHouse 26.2 (project dùng 25.3 vẫn được). Đã ghi chú trong `docs/00` và `docs/07`.
+- **Quyết định 26:** mọi tài liệu kiến thức kèm link official + thuật ngữ EN, ghi rõ phiên bản và ngày kiểm tra link.
+
+### Phiên 13 (2026-12-01 09:50): Chạy chế độ kafka + phép thử tắt ClickHouse
+- `switch-mode.ps1 -Mode kafka` thành công; validate 2 config Vector OK; `kafka-init` tạo topic `logs` (3 partition, RF 1, retention 24h).
+- Message trong Kafka là JSON đã chuẩn hóa. Partition 0 và 1 có offset bằng nhau (app-order, app-payment cùng 2 log/s, mỗi service 1 partition theo key), partition 2 nhiều hơn (nginx) → **khớp lý thuyết key → partition**.
+- ClickHouse nhận đủ 3 service (1 phút: nginx 192, app-order 120, app-payment 120).
+- Phép thử tắt ClickHouse: dữ liệu về muộn đầy đủ, nhưng **LAG không tăng** → phát hiện Lỗi #4 → bật `acknowledgements.enabled = true` ở aggregator.
+- Quan sát thêm cho Ngày 5: message trong Kafka còn trường thừa (`file`, `source_type`, `timestamp`) → xóa ở agent để giảm dung lượng.
+- Sự cố công cụ: kết nối app desktop tạm mất quyền ghi (khoảng 09:50–09:55), tự hồi phục; không ảnh hưởng project.
+- Kiểm chứng Lỗi #4 (10:15): ClickHouse tắt → offset đứng yên, LAG tăng 32 → 189/307; bật lại → LAG về 1–2. ✅ **Kafka giữ log đúng thiết kế.**
+- Tiếp theo: alert (Telegram + 3 rule) → `git tag moc-4diem`.
+
+### Phiên 14 (2026-12-01 10:19): Kế hoạch áp dụng kiến thức cho 2 nhiệm vụ phụ
+- Nhận xét: kiến thức Linux mới gặp gián tiếp, chưa có việc quản trị thật.
+- Thêm `docs/00` mục 4b: kiến thức Network/Linux đã dùng + việc áp dụng cho mức 5 (Network N1–N7, Linux L1–L5), phân bổ vào Ngày 5–6.
+- Phát hiện khi lập kế hoạch: các cổng ClickHouse/Kafka/Grafana đang mở trên `0.0.0.0` (máy khác cùng LAN truy cập được) → việc N3.
+
+### Phiên 15 (2026-12-01 10:47): File bàn giao cho AI
+- Tạo `instructionForNewAI.md` tại thư mục gốc: đề tài, bối cảnh 3 nhiệm vụ, thông tin người dùng & sở thích, môi trường, tiến độ, kiến trúc, thứ tự đọc file, quy ước bắt buộc, bẫy đã gặp, việc tiếp theo, cách bắt đầu phiên mới. Thêm liên kết vào `README.md`.
+- Ghi nhận: mốc 3 đã commit (`42de683`) nhưng **chưa gắn tag** `moc-3diem`, **chưa có** `docs/images/`.
+- **Quy ước:** khi tiến độ thay đổi lớn, cập nhật mục 4 và 9 của `instructionForNewAI.md`.
 
 ---
 

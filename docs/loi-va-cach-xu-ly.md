@@ -17,6 +17,7 @@
 | 1 | 2026-11-27 | Tải image lỗi `EOF` từ CDN Docker Hub; script báo "Xong" sai | Docker / mạng / `switch-mode.ps1` | Network + Script | ✅ Đã sửa |
 | 2 | 2026-11-30 | Vector validate lỗi `Missing environment variable name = "..."` | Vector config | Config | ✅ Đã sửa |
 | 3 | 2026-11-30 | Panel Grafana báo `Data is missing a number field` | Grafana dashboard | Cấu hình hiển thị | ✅ Đã sửa |
+| 4 | 2026-12-01 | Rủi ro mất log: aggregator commit offset Kafka trước khi ghi được ClickHouse | vector-aggregator | Thiết kế độ bền dữ liệu | ✅ Đã sửa |
 
 **Trạng thái:** ✅ Đã sửa · ⏳ Đã có cách sửa, chờ kiểm chứng · ❌ Chưa giải quyết
 
@@ -99,4 +100,31 @@ Nhớ thêm 1 dòng vào **Bảng tổng hợp** ở trên.
 - **Kiểm chứng (2026-11-30):** panel 2 đổi sang Pie chart, panel 4 sang Table → hiển thị đúng.
 - **Trạng thái:** ✅ Đã sửa
 - **Bài học:** phân biệt lỗi **dữ liệu** (query sai) và lỗi **hiển thị** (chọn sai kiểu biểu đồ): thử query trong Explore trước để khoanh vùng.
+
+### [2026-12-01 09:50] #4 – Rủi ro mất log: aggregator commit offset trước khi ghi ClickHouse
+- **Hiện tượng (phép thử docs/04 mục 4):** `docker compose stop clickhouse` trong ~2 phút. Mong đợi: LAG của group `vector-clickhouse` tăng dần. Thực tế: **LAG vẫn nhỏ (4–16)**, CURRENT-OFFSET vẫn tăng (3714 → 3974 → 4224). Grafana mất dữ liệu trong lúc chết; sau khi `start clickhouse` một lúc, dữ liệu 9h45–9h47 hiện lại đủ.
+  ```
+  (ClickHouse đang tắt)
+  vector-clickhouse logs 0  3974  3978  4
+  vector-clickhouse logs 2  6438  6444  6
+  ...
+  vector-clickhouse logs 0  4224  4233  9
+  vector-clickhouse logs 2  6842  6858  16
+  ```
+- **Phân tích:** aggregator vẫn đọc Kafka và **commit offset** dù không ghi được ClickHouse → log nằm trong **bộ đệm RAM** của Vector, sink ClickHouse thử ghi lại liên tục (retry). ClickHouse sống lại → retry thành công → dữ liệu "về muộn". Nghĩa là log **không được giữ trong Kafka** như thiết kế. Nếu aggregator chết trong lúc đó → Kafka đã ghi nhận "đã đọc" → **mất log**. Nguyên nhân: Vector mặc định **không bật end-to-end acknowledgements**.
+- **Cách sửa:** thêm `acknowledgements.enabled = true` vào `[sinks.clickhouse]` của `vector/aggregator.toml` → offset chỉ được commit sau khi ClickHouse xác nhận ghi.
+- **Kiểm chứng (2026-12-01 10:15):** `restart vector-aggregator` → `stop clickhouse` → đo LAG → `start clickhouse` → đo LAG.
+
+  | Thời điểm | P0 (CURRENT / END / LAG) | P1 | P2 |
+  |---|---|---|---|
+  | Vừa tắt ClickHouse | 7147 / 7179 / **32** | 7147 / 7179 / **32** | 11577 / 11630 / **53** |
+  | ClickHouse tắt ~1–2 phút | 7147 / 7336 / **189** | 7147 / 7336 / **189** | 11577 / 11884 / **307** |
+  | Sau khi bật lại | 7498 / 7499 / **1** | 7498 / 7499 / **1** | 12146 / 12148 / **2** |
+
+  → Khi ClickHouse chết, **CURRENT-OFFSET đứng yên** (7147, 11577), LAG tăng dần: log được giữ **trong Kafka**, không còn nằm trong RAM của Vector. ClickHouse sống lại → aggregator đọc bù, LAG về 1–2. So với trước khi sửa (LAG luôn 4–16, offset vẫn chạy), hành vi đã đúng thiết kế.
+- **Trạng thái:** ✅ Đã sửa
+- **Bài học:**
+  - Lý thuyết ("Kafka giữ log khi ClickHouse chết") phải được **kiểm chứng bằng phép thử**; quan sát **LAG** mới thấy dữ liệu thật sự nằm ở đâu.
+  - Ngữ nghĩa giao nhận phụ thuộc **thời điểm commit offset** (docs/06 mục 4): commit trước khi xử lý = at-most-once (có thể mất), sau = at-least-once (có thể trùng).
+  - Đây là hạng mục "buffering / độ bền" của mức 5.
 

@@ -50,3 +50,12 @@ auth.user = "${CLICKHOUSE_USER}"
 auth.password = "${CLICKHOUSE_PASSWORD}"
 batch.max_events = 1000
 batch.timeout_secs = 2
+
+# END-TO-END ACKNOWLEDGEMENTS (thêm 2026-12-01, xem Lỗi #4 trong docs/loi-va-cach-xu-ly.md)
+# Bật: source Kafka chỉ commit offset SAU KHI ClickHouse xác nhận ghi thành công.
+#   - Tắt (mặc định): aggregator đọc + commit offset ngay, log nằm tạm trong RAM chờ ghi
+#     -> aggregator chết lúc ClickHouse đang lỗi = MẤT số log trong RAM.
+#   - Bật: ClickHouse lỗi -> offset không tiến -> log nằm an toàn trong Kafka (LAG tăng)
+#     -> at-least-once: không mất, có thể TRÙNG vài dòng khi aggregator khởi động lại.
+# Official: https://vector.dev/docs/architecture/guarantees/
+acknowledgements.enabled = true

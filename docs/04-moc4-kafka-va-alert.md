@@ -102,6 +102,8 @@ docker compose start clickhouse
 ```
 Ghi kết quả (screenshot LAG trước/trong/sau) vào nhật ký, vì đây là bằng chứng cho câu hỏi "Tại sao cần Kafka?".
 
+> ⚠️ **Kết quả chỉ đúng như trên khi aggregator BẬT `acknowledgements.enabled = true`** (đã bật từ 2026-12-01). Khi chưa bật, LAG **không tăng** vì aggregator vẫn đọc và commit offset, log nằm tạm trong RAM của Vector (có thể mất nếu aggregator chết). Xem Lỗi #4 trong `docs/loi-va-cach-xu-ly.md` và `docs/06` mục 4.
+
 ---
 
 ## 5. Kiến thức mạng: listeners của Kafka (dễ lỗi nhất)

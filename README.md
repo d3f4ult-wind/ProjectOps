@@ -1,5 +1,7 @@
 # ProjectOps – Centralized Log Pipeline (Vector → Kafka → ClickHouse → Grafana)
 
+> 🤖 **AI / phiên trò chuyện mới hỗ trợ project?** Đọc [`instructionForNewAI.md`](instructionForNewAI.md) TRƯỚC (bối cảnh, tiến độ, quy ước, bẫy đã gặp, việc tiếp theo).
+>
 > **README này là "runbook" cho người mới vào project.**
 > Đọc từ trên xuống dưới, làm theo đúng thứ tự là sẽ chạy được và hiểu được project.
 > Toàn bộ tài liệu viết bằng tiếng Việt, comment trong code/config cũng bằng tiếng Việt.
@@ -39,6 +41,10 @@ Thu thập log từ **nhiều service**, đưa về **một chỗ tập trung** 
 | 5 | `docs/03-giai-thich-cau-hinh-moc3.md` | Hành trình 1 dòng log, vai trò từng file (đọc trước khi chạy) | 30 phút |
 | 6 | `docs/02-moc3-vector-clickhouse-grafana.md` | Chạy và kiểm tra chế độ direct (mốc 3) | 30 phút |
 | 7 | `docs/04-moc4-kafka-va-alert.md` | Bật Kafka (chế độ kafka) + alert (mốc 4) | 1 giờ |
+| 7b | `docs/05-vector-cau-hinh-va-vrl.md` | ⭐ Bản chất Vector, VRL, thêm nguồn log mới | 45 phút |
+| 7c-1 | `docs/06-ban-chat-kafka.md` | ⭐ Bản chất Kafka | 1 giờ |
+| 7c-2 | `docs/07-ban-chat-clickhouse.md` | ⭐ Bản chất ClickHouse | 1 giờ |
+| 7c | `docs/ghi-chu-viet-tai-lieu.md` | Các ý quan trọng cho tài liệu cuối | 10 phút |
 | 8 | `docs/loi-va-cach-xu-ly.md` | **Gặp lỗi thì tra ở đây trước** | Khi cần |
 | 9 | *(sẽ bổ sung)* Kafka, alert, tối ưu, runbook sự cố | Chi tiết từng phần | — |
 
@@ -92,6 +98,7 @@ Script sẽ in ra: OS, RAM, CPU, ổ đĩa, phiên bản Docker/Compose/Git/WSL,
 ```
 ProjectOps/
 ├── README.md                  ← BẠN ĐANG Ở ĐÂY (runbook)
+├── instructionForNewAI.md     ← Bàn giao cho AI / phiên chat mới: đọc file này đầu tiên
 ├── docker-compose.yml         ← Khai báo toàn bộ hệ thống (container, volume)
 ├── .env.example               ← Mẫu tài khoản/mật khẩu → copy thành .env
 ├── .gitattributes             ← Ép file config dùng xuống dòng kiểu Linux (LF)
@@ -102,6 +109,10 @@ ProjectOps/
 │   ├── 02-moc3-...md          ← Hướng dẫn chạy + kiểm tra mốc 3
 │   ├── 03-giai-thich-...md    ← Giải thích cấu hình mốc 3 (đọc trước khi chạy)
 │   ├── 04-moc4-...md          ← Kafka + alert (mốc 4)
+│   ├── 05-vector-...md        ← ⭐ Bản chất cấu hình Vector + VRL, cách thêm nguồn log
+│   ├── 06-ban-chat-kafka.md   ← ⭐ Bản chất Kafka (commit log, partition, offset, giao nhận, KRaft) + link official
+│   ├── 07-ban-chat-clickhouse.md ← ⭐ Bản chất ClickHouse (cột, part/merge, sparse index, TTL, MV) + link official
+│   ├── ghi-chu-viet-tai-lieu.md ← Các ý quan trọng cần đưa vào tài liệu cuối
 │   ├── nhat-ky-lam-viec.md    ← Nhật ký theo thời gian: làm gì, quyết định gì
 │   └── loi-va-cach-xu-ly.md   ← Sổ lỗi: hiện tượng, nguyên nhân, cách sửa (tra cứu khi gặp lỗi)
 ├── scripts/
@@ -172,7 +183,7 @@ docker compose down -v
 |---|---|---|
 | Ngày 1 | Chuẩn bị môi trường, học khái niệm | ✅ |
 | Ngày 2 | Vector → ClickHouse → Grafana (**mốc 3 điểm**) | 🔄 Chạy được, dashboard `ProjectOps – Log Overview`; còn commit + tag |
-| Ngày 3 | Thêm Kafka vào giữa | 🔄 Đã viết config (chế độ kafka), chờ chạy thử |
+| Ngày 3 | Thêm Kafka vào giữa | ✅ Chạy được, đã kiểm chứng giữ log khi ClickHouse chết |
 | Ngày 4 | Dashboard + alert cơ bản (**mốc 4 điểm**) | 🔄 Đã có hướng dẫn alert, chờ tạo trên Grafana |
 | Ngày 5 | Tối ưu buffering, retention, query | ⏳ |
 | Ngày 6 | Tinh chỉnh alert, test sự cố, automation | ⏳ |
@@ -189,6 +200,8 @@ docker compose down -v
 5. **Khi gặp lỗi:** tra `docs/loi-va-cach-xu-ly.md` trước; lỗi mới thì ghi vào đó theo mẫu (lỗi gì – nguyên nhân – cách sửa). Đây vừa là tài liệu bàn giao, vừa là bằng chứng "incident resolution" cho phần Linux.
 
 ---
+
+6. **Hiểu bản chất từng công cụ, không chỉ "nối ống":** dữ liệu chạy được và có alert mới là phần nổi. Phải tự giải thích được cơ chế bên trong của Vector, Kafka, ClickHouse, Grafana, Docker. Danh sách những gì phải nắm: `docs/ghi-chu-viet-tai-lieu.md` → *Nguyên tắc số 0*.
 
 ## 8. Dùng AI trong project
 
