@@ -112,11 +112,13 @@ ProjectOps/
 │   ├── 05-vector-...md        ← ⭐ Bản chất cấu hình Vector + VRL, cách thêm nguồn log
 │   ├── 06-ban-chat-kafka.md   ← ⭐ Bản chất Kafka (commit log, partition, offset, giao nhận, KRaft) + link official
 │   ├── 07-ban-chat-clickhouse.md ← ⭐ Bản chất ClickHouse (cột, part/merge, sparse index, TTL, MV) + link official
+│   ├── 08-moc5-toi-uu.md      ← Mốc 5: tối ưu (A–E), cách đo trước/sau, kết quả
 │   ├── ghi-chu-viet-tai-lieu.md ← Các ý quan trọng cần đưa vào tài liệu cuối
 │   ├── nhat-ky-lam-viec.md    ← Nhật ký theo thời gian: làm gì, quyết định gì
 │   └── loi-va-cach-xu-ly.md   ← Sổ lỗi: hiện tượng, nguyên nhân, cách sửa (tra cứu khi gặp lỗi)
 ├── scripts/
 │   ├── check-env.ps1          ← Kiểm tra môi trường máy (chỉ đọc)
+│   ├── ch-sql.ps1             ← Chạy 1 file .sql trong container ClickHouse
 │   ├── pull-images.ps1        ← Tải từng image, tự thử lại khi lỗi mạng
 │   ├── switch-mode.ps1        ← Bật/tắt Kafka (đổi chế độ direct ↔ kafka)
 │   └── simulate-5xx.ps1       ← Giả lập sự cố lỗi 500 để test alert
@@ -126,6 +128,7 @@ ProjectOps/
 │   ├── out-kafka.toml         ← Sink chế độ kafka: agent đẩy vào Kafka
 │   └── aggregator.toml        ← Chế độ kafka: đọc Kafka → ghi ClickHouse
 ├── clickhouse/init/           ← SQL tạo bảng, tự chạy lần đầu
+├── clickhouse/bench/          ← Benchmark bảng v1 vs v2 (mốc 5)
 ├── grafana/
 │   ├── provisioning/          ← Tự tạo datasource + nạp dashboard
 │   └── dashboards/            ← File dashboard JSON (export từ Grafana)
@@ -184,8 +187,8 @@ docker compose down -v
 | Ngày 1 | Chuẩn bị môi trường, học khái niệm | ✅ |
 | Ngày 2 | Vector → ClickHouse → Grafana (**mốc 3 điểm**) | 🔄 Chạy được, dashboard `ProjectOps – Log Overview`; còn commit + tag |
 | Ngày 3 | Thêm Kafka vào giữa | ✅ Chạy được, đã kiểm chứng giữ log khi ClickHouse chết |
-| Ngày 4 | Dashboard + alert cơ bản (**mốc 4 điểm**) | 🔄 Đã có hướng dẫn alert, chờ tạo trên Grafana |
-| Ngày 5 | Tối ưu buffering, retention, query | ⏳ |
+| Ngày 4 | Dashboard + alert cơ bản (**mốc 4 điểm**) | ✅ 3 alert + Telegram |
+| Ngày 5 | Tối ưu buffering, retention, query | 🔄 Kế hoạch `docs/08`, benchmark sẵn sàng |
 | Ngày 6 | Tinh chỉnh alert, test sự cố, automation | ⏳ |
 | Ngày 7 | Hoàn thiện tài liệu, tập demo (**mốc 5 điểm**) | 🔄 Đã tạo khung dàn ý `docs/document.txt` |
 

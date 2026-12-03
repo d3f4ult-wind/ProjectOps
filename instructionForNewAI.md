@@ -67,13 +67,14 @@ Mức 5 của 2 nhiệm vụ phụ đều yêu cầu **áp dụng vào hệ th�
 | Ngày 1: môi trường, khung project | ✅ | |
 | Mốc 3 điểm (chế độ `direct`) | ✅ | Đã commit `42de683`. **Chưa** `git tag moc-3diem`, **chưa** có screenshot (`docs/images/` chưa tạo) |
 | Kafka (chế độ `kafka`) | ✅ | Đã kiểm chứng Kafka giữ log khi ClickHouse chết (Lỗi #4, có số liệu LAG) |
-| **Alert cơ bản (mốc 4)** | ⏳ **VIỆC TIẾP THEO** | Làm theo `docs/04` mục 6: Telegram bot + 3 rule + giả lập sự cố + export YAML → `git tag moc-4diem` |
-| Ngày 5: tối ưu + Network N1–N5 + Linux L1–L2 | ⏳ | Xem `docs/00` mục 4 và 4b |
+| Alert cơ bản (mốc 4) | ✅ | 3 rule + Telegram hoạt động (2026-12-03). Rule: `grafana/provisioning/alerting/alert-rules.yaml`. Chưa có screenshot, chưa rõ đã gắn tag |
+| **Mốc 5 – Ngày 5: tối ưu + Network N1–N5 + Linux L1–L2** | 🔄 **ĐANG LÀM** | Kế hoạch `docs/08-moc5-toi-uu.md` (A–E). Bước hiện tại: chạy benchmark ClickHouse (mục A.4) |
 | Ngày 6: tinh chỉnh alert + Network N6 + Linux L3 | ⏳ | |
 | Ngày 7: tài liệu hoàn chỉnh, tập demo | ⏳ | |
 
 - Chế độ đang bật trong `.env`: **`COMPOSE_PROFILES=kafka`**.
-- Đánh số đang dùng: **Phiên 14** (nhật ký) · **Quyết định #26** · **Lỗi #4** · **Ý #13** (ghi chú tài liệu). Số mới tiếp theo: Phiên 15, Quyết định #27, Lỗi #5, Ý #14.
+- Đánh số đang dùng: **Phiên 16** (nhật ký) · **Quyết định #28** · **Lỗi #4** · **Ý #13** (ghi chú tài liệu). Số mới tiếp theo: Phiên 17, Quyết định #29, Lỗi #5, Ý #14.
+- Người dùng đã bắt đầu viết tài liệu cuối: `docs/document.txt`, `Document_ProjectOps.docx` (của người dùng, không tự ý sửa).
 
 ---
 
@@ -122,6 +123,7 @@ nginx, app-order, app-payment (ghi file log JSON vào volume) ← traffic-gen g�
 | `docs/05-vector-cau-hinh-va-vrl.md` | Bản chất Vector, VRL, cách thêm nguồn log |
 | `docs/06-ban-chat-kafka.md` | Bản chất Kafka + link official 3.9 |
 | `docs/07-ban-chat-clickhouse.md` | Bản chất ClickHouse + link official |
+| `docs/08-moc5-toi-uu.md` | **Mốc 5 đang làm**: hạng mục A–E, cách đo, kết quả |
 | `docs/01-kien-thuc-nen.md` | Kiến thức nền nhập môn (Ngày 1) |
 | `docs/_archive/` | File cũ đã thay thế, không cần đọc |
 
@@ -171,7 +173,7 @@ nginx, app-order, app-payment (ghi file log JSON vào volume) ← traffic-gen g�
 
 ## 9. Việc tiếp theo (theo thứ tự ưu tiên)
 
-1. **Alert mốc 4** – `docs/04` mục 6: contact point Telegram, 3 rule (5xx > 15% trong 2 phút; không có log mới; ERROR app > 30/phút), giả lập sự cố từng rule, export YAML vào `grafana/provisioning/alerting/`, `git tag moc-4diem`.
+1. **Mốc 5 theo `docs/08-moc5-toi-uu.md`**: A (benchmark ClickHouse → áp dụng bảng v2) → B (buffering) → D (alert tinh chỉnh) → C → E.
 2. Bổ sung bằng chứng mốc 3/4: tạo `docs/images/`, screenshot dashboard, LAG trước/trong/sau, alert Firing/Resolved; `git tag moc-3diem` (gắn vào commit `42de683`).
 3. **Ngày 5 – tối ưu** (`docs/00` mục 4): `TRUNCATE` để bắt đầu sạch → đo query bảng v1 qua `system.query_log` → tạo bảng v2 (`LowCardinality`, `PARTITION BY toDate(ts)`, `ORDER BY (service, level, ts)`, TTL 7 ngày + `ttl_only_drop_parts`, skip index, Materialized View theo phút) → đo lại; Vector disk buffer; Kafka nén lz4 + xóa trường thừa ở agent. Kèm Network N1–N5, Linux L1–L2.
 4. **Ngày 6** – alert consumer lag, độ trễ p95, chaos test + runbook; Network N6; Linux L3 (script bash healthcheck/backup + cron).

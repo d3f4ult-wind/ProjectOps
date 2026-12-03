@@ -1,0 +1,283 @@
+apiVersion: 1
+groups:
+    - orgId: 1
+      name: Interval 1 minutes
+      folder: ProjectOps
+      interval: 1m
+      rules:
+        - uid: bg64aajbf7ksgf
+          title: Nginx 5xx rate cao
+          condition: C
+          data:
+            - refId: A
+              queryType: table
+              relativeTimeRange:
+                from: 600
+                to: 0
+              datasourceUid: clickhouse
+              model:
+                editorType: sql
+                format: 1
+                intervalMs: 1000
+                maxDataPoints: 43200
+                meta:
+                    builderOptions:
+                        columns: []
+                        database: ""
+                        limit: 1000
+                        meta: {}
+                        mode: list
+                        queryType: table
+                        table: ""
+                pluginVersion: 4.25.0
+                queryType: table
+                rawSql: "SELECT countIf(status >= 500) * 100.0 / greatest(count(), 1) AS value\r\nFROM logs.logs\r\nWHERE service = 'nginx' AND ts > now() - INTERVAL 1 MINUTE"
+                refId: A
+            - refId: B
+              datasourceUid: __expr__
+              model:
+                conditions:
+                    - evaluator:
+                        params: []
+                        type: gt
+                      operator:
+                        type: and
+                      query:
+                        params:
+                            - B
+                      reducer:
+                        params: []
+                        type: last
+                      type: query
+                datasource:
+                    type: __expr__
+                    uid: __expr__
+                expression: A
+                intervalMs: 1000
+                maxDataPoints: 43200
+                reducer: last
+                refId: B
+                type: reduce
+            - refId: C
+              datasourceUid: __expr__
+              model:
+                conditions:
+                    - evaluator:
+                        params:
+                            - 15
+                        type: gt
+                      operator:
+                        type: and
+                      query:
+                        params:
+                            - C
+                      reducer:
+                        params: []
+                        type: last
+                      type: query
+                datasource:
+                    type: __expr__
+                    uid: __expr__
+                expression: B
+                intervalMs: 1000
+                maxDataPoints: 43200
+                refId: C
+                type: threshold
+          dashboardUid: projectops-log-overview
+          panelId: 2
+          noDataState: NoData
+          execErrState: Error
+          for: 1m
+          annotations:
+            __dashboardUid__: projectops-log-overview
+            __panelId__: "2"
+            description: |-
+                tỉ lệ >15%
+                Liên hệ tôi: 0123456789
+            summary: Test 5xx
+          isPaused: false
+          notification_settings:
+            receiver: Telegram bot token
+        - uid: cg64agrp6crgge
+          title: Không có log
+          condition: C
+          data:
+            - refId: A
+              queryType: table
+              relativeTimeRange:
+                from: 600
+                to: 0
+              datasourceUid: clickhouse
+              model:
+                editorType: sql
+                format: 1
+                intervalMs: 1000
+                maxDataPoints: 43200
+                meta:
+                    builderOptions:
+                        columns: []
+                        database: ""
+                        limit: 1000
+                        meta: {}
+                        mode: list
+                        queryType: table
+                        table: ""
+                pluginVersion: 4.25.0
+                queryType: table
+                rawSql: "SELECT count() AS value\r\nFROM logs.logs\r\nWHERE ts > now() - INTERVAL 2 MINUTE\r\n"
+                refId: A
+            - refId: B
+              datasourceUid: __expr__
+              model:
+                conditions:
+                    - evaluator:
+                        params: []
+                        type: gt
+                      operator:
+                        type: and
+                      query:
+                        params:
+                            - B
+                      reducer:
+                        params: []
+                        type: last
+                      type: query
+                datasource:
+                    type: __expr__
+                    uid: __expr__
+                expression: A
+                intervalMs: 1000
+                maxDataPoints: 43200
+                reducer: last
+                refId: B
+                type: reduce
+            - refId: C
+              datasourceUid: __expr__
+              model:
+                conditions:
+                    - evaluator:
+                        params:
+                            - 1
+                        type: lt
+                      operator:
+                        type: and
+                      query:
+                        params:
+                            - C
+                      reducer:
+                        params: []
+                        type: last
+                      type: query
+                datasource:
+                    type: __expr__
+                    uid: __expr__
+                expression: B
+                intervalMs: 1000
+                maxDataPoints: 43200
+                refId: C
+                type: threshold
+          dashboardUid: projectops-log-overview
+          panelId: 4
+          noDataState: NoData
+          execErrState: Error
+          for: 1m
+          annotations:
+            __dashboardUid__: projectops-log-overview
+            __panelId__: "4"
+            description: 'alo me: 0123456789'
+            summary: 'contact: Phong'
+          isPaused: false
+          notification_settings:
+            receiver: Telegram bot token
+        - uid: bg64aknyc3xfkc
+          title: App ERROR tăng cao
+          condition: C
+          data:
+            - refId: A
+              queryType: table
+              relativeTimeRange:
+                from: 600
+                to: 0
+              datasourceUid: clickhouse
+              model:
+                editorType: sql
+                format: 1
+                intervalMs: 1000
+                maxDataPoints: 43200
+                meta:
+                    builderOptions:
+                        columns: []
+                        database: ""
+                        limit: 1000
+                        meta: {}
+                        mode: list
+                        queryType: table
+                        table: ""
+                pluginVersion: 4.25.0
+                queryType: table
+                rawSql: "SELECT service, countIf(level = 'ERROR') AS value\r\nFROM logs.logs\r\nWHERE ts > now() - INTERVAL 1 MINUTE AND service LIKE 'app-%'\r\nGROUP BY service\r\n"
+                refId: A
+            - refId: B
+              datasourceUid: __expr__
+              model:
+                conditions:
+                    - evaluator:
+                        params: []
+                        type: gt
+                      operator:
+                        type: and
+                      query:
+                        params:
+                            - B
+                      reducer:
+                        params: []
+                        type: last
+                      type: query
+                datasource:
+                    type: __expr__
+                    uid: __expr__
+                expression: A
+                intervalMs: 1000
+                maxDataPoints: 43200
+                reducer: last
+                refId: B
+                type: reduce
+            - refId: C
+              datasourceUid: __expr__
+              model:
+                conditions:
+                    - evaluator:
+                        params:
+                            - 30
+                        type: gt
+                      operator:
+                        type: and
+                      query:
+                        params:
+                            - C
+                      reducer:
+                        params: []
+                        type: last
+                      type: query
+                datasource:
+                    type: __expr__
+                    uid: __expr__
+                expression: B
+                intervalMs: 1000
+                maxDataPoints: 43200
+                refId: C
+                type: threshold
+          dashboardUid: projectops-log-overview
+          panelId: 4
+          noDataState: NoData
+          execErrState: Error
+          for: 1m
+          annotations:
+            __dashboardUid__: projectops-log-overview
+            __panelId__: "4"
+            description: 'alo: 0123456789'
+            summary: 'COntact: Phong'
+          labels: {}
+          isPaused: false
+          notification_settings:
+            receiver: Telegram bot token

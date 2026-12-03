@@ -24,8 +24,8 @@ Mọi lỗi ghi chi tiết vào **`docs/loi-va-cach-xu-ly.md`** (có mẫu sẵn
 | Ngày 1 | Chuẩn bị môi trường, khung project, tài liệu học | ✅ | |
 | Ngày 2 | Mốc 3 điểm: Vector → ClickHouse → Grafana | 🔄 | Pipeline chạy, dashboard xong; còn screenshot + commit + tag |
 | Ngày 3 | Thêm Kafka | ✅ | Chế độ kafka chạy, đã kiểm chứng Kafka giữ log khi ClickHouse chết (Lỗi #4) |
-| Ngày 4 | Dashboard + alert cơ bản (mốc 4) | 🔄 | Đã viết hướng dẫn 3 alert, chờ tạo trên Grafana |
-| Ngày 5 | Tối ưu buffering / retention / query | ⏳ | |
+| Ngày 4 | Dashboard + alert cơ bản (mốc 4) | ✅ | 3 rule + Telegram hoạt động; rule export ở `grafana/provisioning/alerting/alert-rules.yaml`; **thiếu screenshot** |
+| Ngày 5 | Tối ưu buffering / retention / query | 🔄 | Kế hoạch `docs/08`; script benchmark ClickHouse sẵn sàng, chờ chạy |
 | Ngày 6 | Tinh chỉnh alert, test sự cố, automation | ⏳ | |
 | Ngày 7 | Hoàn thiện tài liệu, tập demo (mốc 5) | 🔄 | Đã tạo khung dàn ý tại `docs/document.txt` |
 
@@ -228,6 +228,25 @@ Mọi lỗi ghi chi tiết vào **`docs/loi-va-cach-xu-ly.md`** (có mẫu sẵn
 - Mỗi công cụ chính (Vector, Kafka, ClickHouse, Grafana) đều theo cấu trúc 4 lớp: định nghĩa lớn → các khái niệm/thành phần nhỏ và lý do tồn tại → áp dụng thực tế trong project → mối liên hệ với các thành phần khác.
 - Đánh dấu rõ mục `[Đã có dữ liệu]` vs `[Dự kiến / Bổ sung sau]` để người dùng dễ rà soát và bổ sung trước khi viết nội dung chi tiết.
 - **Quyết định 27:** viết tài liệu chính thức vào `docs/document.txt` dưới dạng văn bản thuần (plain text, không ký tự Markdown) để thuận tiện chuyển sang `.docx`.
+
+### Phiên 17 (2026-12-02 10:48 – 11:24): Triển khai & hoàn thiện Chương 3 (Vector, mục 3.2 – 3.4)
+- Góp ý bản nháp mục 3.1 của người dùng (đúng bản chất, dễ hiểu cho người mới).
+- Triển khai đầy đủ mục `3.2` (tách thành 10 tiểu mục 3.2.1 – 3.2.10, tách khái niệm VRL khỏi cú pháp VRL), `3.3` (kiến trúc 4 file kèm sơ đồ vai trò, bảng ánh xạ chuẩn hóa log, quy trình 7 bước) và `3.4` (mối liên hệ với service demo, Kafka, ClickHouse, Grafana) trong `docs/document.txt` dạng văn bản thuần.
+- Tinh chỉnh toàn bộ Chương 3 theo phản biện chất lượng: dùng ví dụ độc lập ở mục 3.2, thêm câu dẫn phân tầng kiến thức, chuẩn xác hóa kỹ thuật (Log/Metric Event, deployment pattern, giới hạn Checkpoint/Disk Buffer/Acknowledgements, thứ tự partition theo thứ tự ghi nhận, chính sách `auto_offset_reset = earliest`, quy ước `status = 0`).
+
+### Phiên 18 (2026-12-02 14:27 – 14:40): Triển khai đầy đủ Chương 4 (Kafka), Chương 5 (ClickHouse) và Chương 6 (Grafana)
+- Viết hoàn chỉnh Chương 4 (`4.1` – `4.4`) trong `docs/document.txt` theo đúng chuẩn đã thống nhất (văn bản thuần không ký tự Markdown, ví dụ độc lập dễ hiểu ở phần lý thuyết `4.1`–`4.2`, áp dụng thực tế và số liệu kiểm chứng tắt ClickHouse ở `4.3`–`4.4`).
+- Chuẩn hóa kỹ thuật theo Kafka 3.9 official docs: commit log lưu theo segment, thứ tự theo thứ tự ghi nhận trong từng partition, quy tắc 1 partition tối đa 1 consumer trong group, rebalance, delivery semantics, KRaft thay ZooKeeper (3.9 bản cuối 3.x), kết nối 2 bước listeners/advertised listeners.
+- Viết hoàn chỉnh Chương 5 (ClickHouse, `5.1` – `5.4`) theo ClickHouse 25.3 official docs: OLAP vs OLTP, MergeTree Part/Merge & `Too many parts`, Sparse Primary Index (granule 8.192 dòng, không phải khóa duy nhất), PARTITION BY, LowCardinality & Codec, TTL chạy khi merge (`merge_with_ttl_timeout` 4h, `ttl_only_drop_parts`), Mutation vs Lightweight Delete, Incremental Materialized View, Skip Index (lưu ý `tokenbf_v1` deprecated từ 26.2), system tables, cổng 8123 vs 9000, phân tích bảng v1 và định hướng v2.
+- Viết hoàn chỉnh Chương 6 (Grafana, `6.1` – `6.4`) theo Grafana 11.6.0 & `grafana-clickhouse-datasource`: bản chất không lưu log, Datasource/Plugin, Explore vs Dashboard & Visualization (liên hệ Lỗi #3), Macro (`$__timeFilter`, `$__timeInterval`, `Min interval`) & UTC vs `Asia/Ho_Chi_Minh`, Provisioning, vòng đời Alerting (`Normal → Pending → Firing → Resolved`, No data/Error, Multi-dimensional alert), Contact Point/Notification Policy, chi tiết 4 panel dashboard `ProjectOps – Log Overview` khớp `projectops-log-overview.json` và thiết kế 3 alert rule mốc 4.
+
+### Phiên 16 (2026-12-03 10:44): Xong mốc 4, bắt đầu mốc 5
+- Người dùng xác nhận **mốc 4 hoàn thành**: 3 alert rule bắn về Telegram, hoạt động đúng; đã commit (`b620d0b`, `7702cc4`). Screenshot sẽ bổ sung sau.
+- Kiểm tra file alert export: **không chứa token** (`Telegram bot token` chỉ là tên contact point). Đổi tên file thành `grafana/provisioning/alerting/alert-rules.yaml` (tên cũ có dấu cách).
+- Ghi nhận điểm cần tinh chỉnh alert (docs/08 mục D): `for: 1m`, chưa có severity, rule "Không có log" nên đổi thành độ tươi dữ liệu, contact point chưa provisioning.
+- Tạo `docs/08-moc5-toi-uu.md` (5 hạng mục A–E) và bộ benchmark ClickHouse: `clickhouse/bench/01..03-*.sql`, `scripts/ch-sql.ps1`; mount `./clickhouse` vào container tại `/projectops` (chỉ đọc).
+- **Quyết định 27:** benchmark trên database riêng `bench` với 10 triệu dòng giả, không đụng bảng thật. Lý do: dữ liệu demo quá ít để thấy khác biệt; so sánh công bằng (cùng dữ liệu); không ảnh hưởng pipeline/dashboard đang chạy.
+- **Quyết định 28:** khóa sắp xếp v2 `(service, level, ts)`: cột ít giá trị đứng trước, theo khuyến nghị schema log của ClickHouse.
 
 ---
 

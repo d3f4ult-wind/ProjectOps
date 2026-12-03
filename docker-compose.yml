@@ -51,6 +51,7 @@ services:
     volumes:
       - clickhouse_data:/var/lib/clickhouse                 # dữ liệu (named volume)
       - ./clickhouse/init:/docker-entrypoint-initdb.d:ro    # SQL chỉ chạy 1 lần khi volume trống
+      - ./clickhouse:/projectops:ro                         # toàn bộ SQL của project (bench, migrate), chạy bằng scripts/ch-sql.ps1
     ulimits:
       nofile:           # ClickHouse mở rất nhiều file -> tăng giới hạn (Linux: ulimit -n)
         soft: 262144
