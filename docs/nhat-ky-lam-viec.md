@@ -317,6 +317,14 @@ Mọi lỗi ghi chi tiết vào **`docs/loi-va-cach-xu-ly.md`** (có mẫu sẵn
 - **Quyết định 40:** giữ v2 dù thua ở query chỉ lọc thời gian; chuyển panel 1–3 dashboard sang `logs.logs_per_minute` (bản cũ lưu `docs/_archive/moc5-truoc-toi-uu/`). Panel 4 (log lỗi chi tiết) vẫn đọc log thô.
 - ✅ Xác nhận 16:00: dashboard đủ 4 panel, dữ liệu realtime (panel 1–3 đọc MV); log mới vào bảng v2 (2 phút: app-order 235, app-payment 235, nginx 381 – khớp lưu lượng bình thường). **Phần kỹ thuật mốc 5 hoàn tất.**
 
+### Phiên 27 (2026-12-04 16:04): Hoàn thiện tài liệu cuối `docs/document.txt`
+- Người dùng: không chụp ảnh (trình diễn trực tiếp); tạm hoãn việc Network/Linux và các việc tùy chọn; yêu cầu AI sửa thẳng `document.txt` theo văn phong của người dùng (viết cho người mới, có điểm neo).
+- Sao lưu bản trước khi sửa: `docs/_archive/document-truoc-AI-sua-2026-12-04.txt`.
+- Viết mới: Chương 1, 2 (từ dàn ý thành văn, có điểm neo: class/object của Java, "cửa thần kỳ" cho mount, danh bạ cho DNS), Chương 7 (runbook), Chương 8 (tối ưu mốc 5, đầy đủ số liệu), Chương 9 (Lỗi #1–#4 + 5 tình huống runbook), Chương 10 (phần A đã áp dụng + phần B kế hoạch), Chương 11 (so sánh, hạn chế cập nhật, hướng production), Phụ lục A (31 thuật ngữ), B (link official), C (minh chứng trình diễn trực tiếp).
+- Sửa chương 3 (backpressure, out-kafka mốc 5), 5 (granule ~10 MB, đánh đổi ORDER BY, sum() với SummingMergeTree, mount /projectops, bảng v2 đã áp dụng), 6 (No data/Error viết lại trung lập, 3 lớp provisioning, panel 1–3 dùng MV, 6.4 viết lại theo thực tế mốc 4 + trỏ sang 8.6).
+- Bỏ các nhãn trạng thái "[Đã có dữ liệu]/[Dự kiến]" ở tiêu đề.
+- Người dùng cần đồng bộ lại sang `Document_ProjectOps.docx`.
+
 ---
 
 ## Kiến thức Linux / Network đã dùng (gom dần cho 2 nhiệm vụ phụ)

@@ -1,12 +1,12 @@
-BỘ KHUNG DÀN Ý TÀI LIỆU THU HOẠCH
+TÀI LIỆU THU HOẠCH
 Đề tài: Deepen centralized log pipeline using Vector, Kafka, ClickHouse, and Grafana
 (Xây dựng, vận hành và tối ưu hệ thống thu thập, xử lý, lưu trữ và giám sát log tập trung)
 
 Ghi chú sử dụng file này:
-- File này là bộ khung dàn ý bằng văn bản thuần (không dùng ký tự định dạng Markdown) để thuận tiện sao chép trực tiếp vào Microsoft Word (.docx).
-- Các mục có đánh dấu [Đã có dữ liệu] là phần đã triển khai hoặc đã kiểm chứng thực tế trong project, có thể viết chi tiết ngay.
-- Các mục có đánh dấu [Dự kiến / Bổ sung sau] là phần thuộc mốc 4 (alert) hoặc mốc 5 (tối ưu, nâng cao Network/Linux). Tùy thời gian thực tế, có thể làm tiếp để bổ sung số liệu hoặc chuyển sang phần Kế hoạch mở rộng.
+- File viết bằng văn bản thuần (không dùng ký tự định dạng Markdown) để thuận tiện sao chép trực tiếp vào Microsoft Word (.docx).
 - Với mỗi công cụ chính (Vector, Kafka, ClickHouse, Grafana), cấu trúc thống nhất gồm 4 phần: (1) Định nghĩa lớn, (2) Các định nghĩa nhỏ và lý do tồn tại, (3) Áp dụng cấu hình thực tế trong project, (4) Mối liên hệ với các thành phần khác trong pipeline.
+- Tài liệu viết theo hướng người mới cũng đọc hiểu được: mỗi khái niệm mới đều bắt đầu từ một "điểm neo" – điều người đọc đã biết hoặc một tình huống đời thường – rồi mới tới thuật ngữ chuyên ngành.
+- Bản ghi chi tiết theo thời gian (nhật ký), sổ lỗi và hướng dẫn kỹ thuật nằm trong thư mục docs/ của kho mã nguồn.
 
 
 PHẦN MỞ ĐẦU - THÔNG TIN CHUNG
@@ -20,65 +20,141 @@ PHẦN MỞ ĐẦU - THÔNG TIN CHUNG
 2. Mục lục tổng quan (tự động tạo trong Word bằng Heading 1, 2, 3)
 
 
-CHƯƠNG 1. TỔNG QUAN ĐỀ TÀI VÀ KIẾN TRÚC HỆ THỐNG [Đã có dữ liệu]
+CHƯƠNG 1. TỔNG QUAN ĐỀ TÀI VÀ KIẾN TRÚC HỆ THỐNG
 
 1.1. Bối cảnh, đề bài và mục tiêu
-- Bài toán thực tế: Khi hệ thống có nhiều service chạy song song, việc đăng nhập từng máy để đọc từng file log thủ công gây tốn thời gian, khó đối chiếu sự cố và không thể cảnh báo sớm.
-- Yêu cầu đề bài gốc và thang điểm đánh giá (mốc 3 điểm, mốc 4 điểm, mốc 5 điểm).
-- Cách kết hợp 3 nhiệm vụ trong cùng một project:
-  - Nhiệm vụ chính (50%): Xây dựng và vận hành Centralized Log Pipeline.
-  - Nhiệm vụ phụ 1 (25%): Áp dụng kiến thức Mạng máy tính (Network & System) vào giám sát, cấu hình và xử lý sự cố mạng trong hệ thống.
-  - Nhiệm vụ phụ 2 (25%): Áp dụng kiến thức Quản trị Linux (LPI) vào tự động hóa, phân quyền, quản lý tài nguyên và xử lý sự cố.
-- Phạm vi triển khai: Môi trường lab chạy bằng Docker Compose trên máy cá nhân; giải thích vì sao dùng Docker image có sẵn vẫn đúng tinh thần vận hành (App Ops/DevOps: thiết kế kiến trúc, cấu hình, tối ưu, kiểm chứng và xử lý sự cố).
+
+Bài toán thực tế:
+Hãy hình dung một hệ thống bán hàng gồm ba dịch vụ: máy chủ web Nginx, dịch vụ đơn hàng và dịch vụ thanh toán. Mỗi dịch vụ ghi nhật ký hoạt động (log) vào file riêng trên máy của mình. Một buổi sáng, khách hàng báo không thanh toán được. Kỹ sư vận hành phải lần lượt đăng nhập vào từng máy, mở từng file log, dùng lệnh grep tìm từ khóa, rồi tự ghép các mốc thời gian giữa nhiều file để đoán lỗi bắt đầu từ đâu. Với ba máy đã tốn nhiều thời gian; với ba mươi hay ba trăm máy thì gần như không thể. Tệ hơn, không ai biết sự cố đã xảy ra cho tới khi khách hàng phàn nàn.
+
+Hệ thống log tập trung (Centralized Log Pipeline) giải quyết bài toán này bằng cách gom log của mọi dịch vụ về một nơi, chuẩn hóa về cùng một cấu trúc, lưu trữ để tra cứu và thống kê, hiển thị lên màn hình giám sát và tự động cảnh báo khi có bất thường. Có thể hình dung nó như một tổng đài trung tâm: thay vì đi từng nhà hỏi chuyện, mọi thông tin tự động được chuyển về một phòng điều hành có màn hình lớn và chuông báo động.
+
+Đề bài:
+  - Tên đề tài: Deepen centralized log pipeline using Vector, Kafka, ClickHouse, and Grafana.
+  - Yêu cầu: thiết kế, triển khai và vận hành một pipeline thu thập, lưu trữ và hiển thị log từ nhiều dịch vụ, trong đó Vector làm bộ thu thập và chuyển tiếp log, Kafka làm hàng đợi trung chuyển (message broker), ClickHouse lưu trữ phục vụ truy vấn và phân tích, Grafana dựng dashboard theo dõi xu hướng log.
+  - Thang điểm: 3 điểm – luồng cơ bản Vector → ClickHouse chạy được và hiển thị trên Grafana; 4 điểm – đủ luồng Vector → Kafka → ClickHouse → Grafana kèm cảnh báo cơ bản; 5 điểm – pipeline được tối ưu (đệm dữ liệu, thời hạn lưu trữ, hiệu năng truy vấn), cảnh báo được tinh chỉnh và tài liệu hoàn chỉnh.
+
+Kết quả đạt được:
+  - Mốc 3 (2026-11-30): luồng Vector → ClickHouse → Grafana chạy được, có dashboard 4 panel.
+  - Mốc 4 (2026-12-03): đủ luồng qua Kafka, kiểm chứng Kafka giữ log khi ClickHouse ngừng hoạt động; 3 luật cảnh báo gửi về Telegram.
+  - Mốc 5 (2026-12-04): tối ưu đệm dữ liệu, thời hạn lưu trữ, hiệu năng truy vấn và tinh chỉnh cảnh báo, mọi hạng mục đều có số liệu trước và sau (Chương 8).
+
+Cách kết hợp 3 nhiệm vụ trong cùng một project:
+  - Nhiệm vụ chính (50%): xây dựng và vận hành Centralized Log Pipeline.
+  - Nhiệm vụ phụ 1 (25%): áp dụng kiến thức Mạng máy tính vào cấu hình, giám sát và xử lý sự cố mạng trong hệ thống.
+  - Nhiệm vụ phụ 2 (25%): áp dụng kiến thức Quản trị Linux vào tự động hóa, phân quyền, quản lý tài nguyên và xử lý sự cố.
+Thay vì học dàn trải ba mảng riêng biệt, mọi kiến thức Linux và Mạng gặp phải trong quá trình làm project đều được ghi lại kèm ví dụ thực tế (Chương 10), để chính hệ thống đang chạy trở thành nơi áp dụng kiến thức.
+
+Phạm vi triển khai và cách hiểu đúng đề bài:
+Toàn bộ hệ thống chạy bằng Docker Compose trên một máy cá nhân (Windows 11, Docker Desktop). Các phần mềm Vector, Kafka, ClickHouse, Grafana được tải về dưới dạng Docker image có sẵn do chính nhà phát triển đóng gói.
+Điều này đúng với tinh thần đề bài: đề yêu cầu "design, deploy, and operate" – thiết kế, triển khai và vận hành – chứ không yêu cầu tự viết lại các phần mềm đó. Ngoài thực tế, đội vận hành cũng không tự viết Kafka hay ClickHouse; ngay cả khi cài bằng lệnh apt trên Linux thì đó vẫn là bản dựng sẵn của nhà phát triển. Image tải về chỉ là "động cơ" chạy với cấu hình mặc định. Phần việc của người vận hành (App Ops/DevOps) mới là phần được đánh giá:
+  - Thiết kế kiến trúc: tách hai chế độ chạy, chia Agent và Aggregator, chọn khóa và số partition cho Kafka.
+  - Viết cấu hình để các thành phần phối hợp đúng: listeners của Kafka, mã VRL chuẩn hóa log, cấu trúc bảng ClickHouse, kết nối Grafana.
+  - Tìm thông số phù hợp và chứng minh bằng số liệu: ví dụ ClickHouse mặc định giữ log mãi mãi, project đặt TTL 7 ngày; Kafka mặc định không giới hạn dung lượng, project đặt giới hạn 512 MB mỗi partition.
+  - Giám sát, gây sự cố có chủ đích để kiểm thử, xử lý sự cố và viết tài liệu bàn giao.
+
 
 1.2. Kiến trúc tổng thể của hệ thống
-- Sơ đồ kiến trúc hai chế độ hoạt động (chuyển đổi linh hoạt bằng Docker Compose profiles):
-  - Chế độ Direct (Mốc 3): Service sinh log → Vector → ClickHouse → Grafana.
-  - Chế độ Kafka (Mốc 4 và 5): Service sinh log → Vector Agent → Kafka (kèm Kafka UI) → Vector Aggregator → ClickHouse → Grafana.
-- Bảng tóm tắt vai trò từng thành phần trong hệ thống (kèm phiên bản phần mềm cụ thể, không dùng bản latest).
-- Giải thích cơ chế tách 2 chế độ và lý do phải chuyển đổi qua script (tránh chạy song song hai bộ Vector gây ghi trùng log).
+
+Hệ thống có hai chế độ chạy, chuyển đổi linh hoạt bằng tính năng profiles của Docker Compose:
+
+  Chế độ Direct (mốc 3):
+    nginx, app-order, app-payment ──(ghi file log)──> vector ──────────────────────────────────> ClickHouse ──> Grafana
+
+  Chế độ Kafka (mốc 4 và 5):
+    nginx, app-order, app-payment ──(ghi file log)──> vector-agent ──> Kafka ──> vector-aggregator ──> ClickHouse ──> Grafana
+                                                                         └──> Kafka UI
+
+Vai trò từng thành phần (phiên bản được cố định, không dùng thẻ latest để lần sau chạy lại vẫn cho kết quả giống hệt):
+  - Nginx 1.27 (demo): máy chủ web giả lập, ghi access log dạng JSON.
+  - traffic-gen (curl 8.11.1): liên tục gọi vào Nginx để sinh log, với tỷ lệ lỗi 5xx nền khoảng 5%.
+  - app-order, app-payment (Python 3.12): hai ứng dụng giả lập sinh log INFO/WARN/ERROR.
+  - Vector 0.46.1: thu thập, chuẩn hóa và chuyển tiếp log. Ví von: người đưa thư.
+  - Apache Kafka 3.9.0 (chế độ KRaft, 1 node): hàng đợi trung chuyển, giữ log tạm thời và cho phép đọc lại. Ví von: bưu cục trung chuyển có kho chứa.
+  - Kafka UI v0.7.2: giao diện web xem topic, bản tin, chỉ số LAG.
+  - ClickHouse 25.3 (bản hỗ trợ dài hạn – LTS): cơ sở dữ liệu lưu log và trả lời truy vấn thống kê. Ví von: kho lưu trữ có mục lục.
+  - Grafana 11.6.0: dashboard và cảnh báo. Ví von: màn hình giám sát và chuông báo động.
+
+Tại sao phải chuyển chế độ bằng script?
+Các container của mỗi chế độ được gắn một profile (direct hoặc kafka); những thành phần dùng chung (ClickHouse, Grafana, các dịch vụ sinh log) không gắn profile nên luôn chạy. Nếu chỉ sửa file .env rồi khởi động lại, Docker Compose sẽ bật các container của chế độ mới nhưng KHÔNG tự dừng container của chế độ cũ. Khi đó hai bộ Vector cùng đọc một file log và mọi dòng log bị ghi hai lần. Script scripts/switch-mode.ps1 luôn dừng bộ Vector cũ trước rồi mới bật bộ mới.
+
 
 1.3. Hành trình của một dòng log từ lúc sinh ra đến khi hiển thị
-- Mô tả từng bước đi thực tế của 1 dòng log mẫu (ví dụ 1 request HTTP 500 từ Nginx hoặc 1 dòng ERROR từ app-order):
-  - Bước 1: Ứng dụng sinh log dạng JSON và ghi ra file trong volume dùng chung.
-  - Bước 2: Vector Agent theo dõi file, đọc dòng mới, parse và chuẩn hóa cấu trúc bằng VRL.
-  - Bước 3: Vector Agent gắn khóa (key = tên service) và đẩy vào Kafka topic logs.
-  - Bước 4: Kafka lưu dữ liệu xuống đĩa theo partition và giữ lại theo chính sách retention.
-  - Bước 5: Vector Aggregator đọc từ Kafka, gom theo lô (batch) và ghi vào bảng ClickHouse, chỉ xác nhận offset sau khi ClickHouse ghi thành công.
-  - Bước 6: ClickHouse lưu dữ liệu theo cột trong các part và nén trên đĩa.
-  - Bước 7: Grafana truy vấn SQL xuống ClickHouse để vẽ biểu đồ và đánh giá luật cảnh báo.
+
+Lấy ví dụ một request lỗi trong chế độ Kafka: container traffic-gen gọi tới đường dẫn /error của Nginx.
+
+  Bước 1 – Nginx ghi log: Nginx trả về mã 500 và ghi một dòng JSON vào file /var/log/nginx-app/access.log (nằm trong volume dùng chung nginx_logs):
+      {"time":"2026-12-04T07:00:00+00:00","remote_addr":"172.18.0.7","method":"GET","path":"/error","status":500,...}
+  Bước 2 – Vector Agent đọc file: phát hiện dòng mới, tạo một Event (mục 3.2.1) và ghi nhớ vị trí đã đọc bằng checkpoint (mục 3.2.5).
+  Bước 3 – Vector Agent chuẩn hóa bằng VRL: chuyển chuỗi time thành trường ts, gắn service = "nginx", suy ra level = "ERROR" vì mã ≥ 500, đổi thời gian xử lý từ giây sang mili giây (mục 3.3.2); bỏ các trường thừa (mục 8.3).
+  Bước 4 – Gửi vào Kafka: bản tin JSON được gắn khóa service = "nginx" nên luôn rơi vào cùng một partition của topic logs (mục 4.2.3); nhiều bản tin được gom thành lô, nén lz4 rồi ghi xuống đĩa của Kafka.
+  Bước 5 – Vector Aggregator đọc từ Kafka: gom lô tới 1.000 dòng hoặc 2 giây rồi ghi vào ClickHouse qua HTTP cổng 8123. Chỉ sau khi ClickHouse xác nhận ghi thành công, Aggregator mới báo Kafka rằng đã đọc xong (mục 3.2.8).
+  Bước 6 – ClickHouse lưu trữ: dòng log nằm trong bảng logs.logs, được sắp xếp theo service, level, thời gian và nén theo từng cột; đồng thời Materialized View cộng thêm 1 vào số đếm của phút đó trong bảng tổng hợp (mục 5.2.7).
+  Bước 7 – Grafana hiển thị và cảnh báo: panel "Tỉ lệ lỗi 5xx của nginx" đọc bảng tổng hợp để vẽ biểu đồ; mỗi phút, luật cảnh báo truy vấn tỷ lệ 5xx, nếu vượt ngưỡng đủ lâu thì gửi tin nhắn Telegram (mục 8.6).
+
+Toàn bộ hành trình thường chỉ mất khoảng 4 giây (đo được ở mục 8.6.2), chủ yếu do các khâu chờ gom lô có chủ đích.
+
 
 1.4. Các quyết định thiết kế kiến trúc quan trọng
-- Tại sao cần đưa Kafka vào giữa khi Vector đã có cơ chế checkpoint? (Tách rời tầng thu thập và tầng lưu trữ, đệm khi đích gặp sự cố hoặc tải đột biến, khả năng đọc lại dữ liệu cũ, mở rộng thêm nhiều bên tiêu thụ mà không sửa tầng thu thập).
-- Tại sao chọn phân tách Vector thành Agent và Aggregator?
-- Tại sao chọn parse log ngay tại Agent thay vì chờ đến Aggregator?
-- Tại sao chọn ghi log ra file dạng JSON thay vì đọc trực tiếp stdout qua docker.sock?
-- Tại sao lưu thời gian theo chuẩn UTC trong toàn bộ pipeline và chỉ đổi múi giờ khi hiển thị trên Grafana?
+
+Mọi quyết định kỹ thuật trong project đều được ghi lại kèm lý do và phương án khác đã cân nhắc (file docs/nhat-ky-lam-viec.md, đánh số từ #1 đến #40). Dưới đây là những quyết định ảnh hưởng tới toàn bộ kiến trúc:
+
+  1. Tại sao cần Kafka khi Vector đã có checkpoint?
+     Checkpoint chỉ ghi nhớ vị trí đã đọc trong file; nó chỉ bảo vệ được dữ liệu khi file gốc còn nằm trên đĩa. Kafka mang lại những khả năng mà checkpoint không có: giữ log an toàn ngay cả khi file gốc đã bị xoay vòng hoặc xóa; cho phép đọc lại dữ liệu cũ (replay); thêm một bên nhận mới (ví dụ hệ thống phân tích bảo mật) mà không phải sửa tầng thu thập; và hấp thụ lưu lượng tăng đột biến. Trong môi trường lab một máy, lợi ích này chưa bộc lộ hết; nó phát huy khi có nhiều máy nguồn và nhiều bên nhận.
+  2. Tại sao tách Vector thành Agent và Aggregator?
+     Agent nằm gần dịch vụ, chỉ thu thập và gửi đi nên nhẹ; Aggregator nằm tập trung, gom lô lớn trước khi ghi vào ClickHouse. Khi cần đổi nơi lưu trữ hay thêm nơi nhận, chỉ sửa ở Aggregator thay vì sửa mọi Agent (mục 3.2.2).
+  3. Tại sao chuẩn hóa log ngay tại Agent?
+     Bản tin trong Kafka đã sạch và đồng nhất, nên bất kỳ bên nhận nào đọc topic logs sau này cũng dùng được ngay mà không phải viết lại bộ chuẩn hóa.
+  4. Tại sao dịch vụ ghi log ra file JSON thay vì để Vector đọc trực tiếp log của Docker?
+     Ghi file là cách phổ biến của ứng dụng thực tế, dễ quan sát bằng lệnh tail; định dạng JSON giúp Vector chỉ cần một hàm parse_json, không phải viết biểu thức chính quy dễ sai. Cách đọc log trực tiếp từ Docker (qua docker.sock) phụ thuộc vào Docker Desktop và khó giải thích hơn.
+  5. Tại sao lưu thời gian theo chuẩn UTC trong toàn bộ pipeline?
+     Khi nhiều máy ở nhiều múi giờ cùng gửi log, lưu theo một chuẩn chung giúp so sánh thời gian không bị lệch. Việc đổi sang giờ Việt Nam (UTC+7) chỉ diễn ra ở bước hiển thị trên Grafana.
+  6. Tại sao dùng Docker Compose thay vì máy ảo hay nhiều máy thật?
+     Container dùng chung nhân hệ điều hành nên nhẹ hơn nhiều so với máy ảo (toàn bộ hệ thống chỉ cần khoảng 3–5 GB RAM), dựng hoặc xóa cả hệ thống chỉ bằng một lệnh, và vẫn có mạng ảo, DNS, cổng để học kiến thức Mạng. Đề bài chấm pipeline chứ không chấm hạ tầng phần cứng.
 
 
-CHƯƠNG 2. MÔI TRƯỜNG TRIỂN KHAI VÀ TẦNG SINH LOG DEMO [Đã có dữ liệu]
+CHƯƠNG 2. MÔI TRƯỜNG TRIỂN KHAI VÀ TẦNG SINH LOG DEMO
 
 2.1. Tổng quan về Docker và Docker Compose trong project
-- Định nghĩa lớn: Container hóa và Docker Compose là gì, vì sao chọn Docker Compose cho bài lab thay vì nhiều máy ảo riêng lẻ.
-- Các khái niệm nhỏ liên quan trực tiếp đến project:
-  - Image và Container: Khác nhau thế nào; vì sao luôn cố định phiên bản image thay vì dùng latest.
-  - Lưu trữ dữ liệu bền vững: Bind mount và Named volume khác nhau thế nào; tại sao file cấu hình dùng bind mount chỉ đọc (:ro), còn dữ liệu ClickHouse/Kafka/checkpoint dùng named volume.
-  - Mạng ảo Docker Compose: Mạng bridge mặc định, DNS nội bộ (container gọi nhau bằng tên service) và ánh xạ cổng (port mapping).
-  - Giới hạn tài nguyên (memory limits), cơ chế OOM Killer của Linux và mã thoát 137.
-  - Cơ chế phụ thuộc khởi động (depends_on kết hợp healthcheck và service_completed_successfully).
+
+Khái niệm:
+Docker là công cụ đóng gói một phần mềm cùng mọi thứ nó cần để chạy (thư viện, cấu hình mặc định) thành một gói thống nhất, chạy giống hệt nhau trên mọi máy. Docker Compose cho phép khai báo nhiều gói như vậy cùng mạng và ổ lưu trữ của chúng trong một file duy nhất (docker-compose.yml), rồi bật hoặc tắt cả hệ thống bằng một lệnh.
+
+Image và Container:
+Điểm neo: người đã học lập trình hướng đối tượng (ví dụ Java) đều biết khái niệm lớp (class) và đối tượng (object). Image giống như lớp – một bản thiết kế đóng gói sẵn, không tự chạy. Container giống như đối tượng – một thực thể đang chạy được tạo ra từ image. Từ một image có thể tạo ra nhiều container, như project dùng chung image python:3.12-alpine cho cả app-order và app-payment.
+Project luôn ghi rõ phiên bản image (ví dụ clickhouse/clickhouse-server:25.3) thay vì dùng thẻ latest, vì latest ở mỗi thời điểm có thể trỏ tới một phiên bản khác, khiến hệ thống chạy lại không còn giống lần trước.
+
+Lưu trữ dữ liệu bền vững – Bind mount và Named volume:
+Điểm neo: có thể hình dung việc gắn (mount) giống "cánh cửa thần kỳ" trong truyện Doraemon: mở cánh cửa ở một thư mục bên trong container là bước thẳng tới một nơi lưu trữ khác, dữ liệu không bị sao chép mà vẫn là cùng một chỗ.
+  - Bind mount: cánh cửa dẫn tới một thư mục trên máy thật. Project dùng cho file cấu hình, ví dụ ./vector:/etc/vector:ro – sửa file trên Windows là container thấy ngay. Hậu tố :ro (read-only) nghĩa là container chỉ được đọc.
+  - Named volume: một vùng lưu trữ do Docker tự quản lý. Project dùng cho dữ liệu của ClickHouse, Kafka, Grafana và checkpoint của Vector. Named volume nhanh hơn và không gặp lỗi phân quyền như khi gắn thẳng vào ổ đĩa Windows.
+Hệ quả quan trọng: xóa container không làm mất dữ liệu nằm trong volume; chỉ lệnh xóa volume (như docker compose down -v) mới làm mất.
+
+Mạng ảo của Docker Compose:
+Điểm neo: giống danh bạ điện thoại – ta gọi người khác bằng tên, không cần nhớ số. Mọi container của project nằm trong một mạng ảo chung (projectops_default); Docker có sẵn DNS nội bộ nên container này gọi container kia bằng tên dịch vụ, ví dụ Vector gửi dữ liệu tới http://clickhouse:8123. Muốn truy cập từ máy Windows thì phải ánh xạ cổng (port mapping), ví dụ 3000:3000 nghĩa là cổng 3000 của máy thật dẫn vào cổng 3000 của container Grafana.
+
+Giới hạn tài nguyên và mã thoát 137:
+Mỗi container được đặt giới hạn RAM (ví dụ ClickHouse 2 GB, Kafka 1 GB, Grafana 512 MB) để một thành phần không chiếm hết 7,6 GB RAM mà Docker được cấp. Khi một tiến trình vượt giới hạn, nhân Linux sẽ "giết" nó (cơ chế OOM Killer) và container dừng với mã thoát 137 (bằng 128 cộng tín hiệu số 9 – SIGKILL).
+
+Thứ tự khởi động:
+Điểm neo: giống việc xếp hàng chờ quán mở cửa rồi mới vào. Khai báo depends_on kết hợp healthcheck bắt các container phải chờ thành phần phụ thuộc thật sự sẵn sàng: Vector và Grafana chỉ khởi động khi ClickHouse trả lời được /ping; Vector Agent và Aggregator chỉ khởi động khi container kafka-init đã tạo xong topic và thoát với mã 0 (điều kiện service_completed_successfully).
 
 2.2. Các service giả lập sinh log
-- Nginx demo (services/nginx/default.conf): Cách định nghĩa định dạng access log dạng JSON, các đường dẫn giả lập mã phản hồi 200, 403, 404, 500 để kiểm thử dashboard và cảnh báo.
-- Traffic generator (traffic-gen): Tự động gửi request liên tục vào Nginx với tỷ lệ lỗi 5xx nền khoảng 5% để làm mốc so sánh cho cảnh báo.
-- Ứng dụng Python giả lập (app-order và app-payment dùng chung log_generator.py): Sinh log mức INFO, WARN, ERROR kèm độ trễ và mã truy vết (trace_id); điều chỉnh tỷ lệ lỗi linh hoạt qua biến môi trường để giả lập sự cố.
+
+Vì đề bài tập trung vào pipeline, project tự dựng các dịch vụ giả lập để chủ động tạo ra dữ liệu và sự cố khi cần kiểm thử:
+  - Nginx demo (services/nginx/default.conf): định nghĩa định dạng access log dạng JSON (mỗi request là một dòng JSON hợp lệ nhờ escape=json), và các đường dẫn trả về mã cố định: / và /api/orders trả 200, /admin trả 403, /error trả 500, mọi đường dẫn khác trả 404.
+  - traffic-gen: vòng lặp vô hạn gọi 20 đường dẫn, trong đó có đúng một lần gọi /error, mỗi request cách nhau 0,3 giây (khoảng 3,3 request mỗi giây). Nhờ vậy tỷ lệ lỗi 5xx "bình thường" luôn quanh 5% – làm mức nền để đặt ngưỡng cảnh báo.
+  - app-order và app-payment (services/app/log_generator.py, dùng chung một script): mỗi 0,5 giây ghi một dòng log JSON gồm thời gian, tên dịch vụ, mức độ (INFO, WARN, ERROR), nội dung, độ trễ và mã truy vết trace_id. Tỷ lệ log ERROR điều chỉnh qua biến môi trường (app-order 5%, app-payment 10% mặc định); tăng biến này trong .env là cách giả lập sự cố ứng dụng. Ví dụ một dòng log:
+      {"time": "2026-12-04T07:46:39.778+00:00", "service": "app-order", "level": "INFO", "msg": "user logged in", "latency_ms": 142.2, "trace_id": "7cb5cf9c"}
 
 2.3. Mối liên hệ giữa tầng sinh log và tầng thu thập
-- Tách biệt quyền hạn: Service sinh log có quyền ghi vào volume log; Vector chỉ được gắn quyền đọc (:ro) theo nguyên tắc quyền tối thiểu.
-- Cơ chế ghi theo dòng (line-buffered) giúp Vector phát hiện log mới ngay lập tức.
+
+  - Tách biệt quyền hạn: các dịch vụ sinh log có quyền ghi vào volume log, còn Vector chỉ được gắn quyền chỉ đọc (:ro). Theo nguyên tắc quyền tối thiểu của Linux, dù cấu hình Vector có sai sót cũng không thể làm hỏng hay xóa file log gốc.
+  - Ghi theo từng dòng: ứng dụng Python mở file ở chế độ ghi theo dòng (line-buffered), nên mỗi dòng log được ghi xuống đĩa ngay lập tức và Vector phát hiện được gần như tức thời.
+  - Dùng ký tự đại diện: Vector đọc mọi file /var/log/app/*.log, nên thêm một dịch vụ Python mới dùng cùng script sẽ tự động được thu thập mà không phải sửa cấu hình Vector.
 
 
-CHƯƠNG 3. VECTOR - TẦNG THU THẬP, CHUẨN HÓA VÀ VẬN CHUYỂN LOG [Đã có dữ liệu]
-
+CHƯƠNG 3. VECTOR - TẦNG THU THẬP, CHUẨN HÓA VÀ VẬN CHUYỂN LOG
 3.1. Định nghĩa lớn: Vector là gì?
 Khái niệm
 Vector là một công cụ xử lý và vận chuyển dữ liệu observability (dữ liệu phục vụ việc quan sát, giám sát hệ thống), được phát triển để thực hiện ba nhiệm vụ chính:
@@ -240,6 +316,12 @@ Có thể hình dung hai loại bộ đệm mà Vector hỗ trợ qua phép so s
 Lưu ý kỹ thuật:
 Disk Buffer giúp nâng cao đáng kể khả năng giữ dữ liệu so với Memory Buffer, nhưng không có nghĩa dữ liệu không bao giờ bị mất trong mọi tình huống (chẳng hạn khi ổ đĩa hỏng, đầy dung lượng hoặc xảy ra lỗi ghi xuống đĩa). Ngoài ra, Disk Buffer chỉ là lớp đệm cục bộ tại máy chạy Vector, khác với một hệ thống trung gian như Kafka đóng vai trò kho đệm tập trung cho toàn bộ kiến trúc (lưu giữ dài hơn, cho phép đọc lại và phục vụ nhiều bên nhận cùng lúc).
 
+Khi bộ đệm đầy thì sao? (Backpressure – áp lực ngược)
+Bộ đệm nào cũng có sức chứa giới hạn (bộ đệm RAM mặc định chỉ giữ vài trăm Event; bộ đệm đĩa giới hạn bằng tham số max_size). Khi bộ đệm đầy, Vector có hai lựa chọn được khai báo qua tham số when_full:
+  - block (mặc định): DỪNG nhận thêm dữ liệu từ khâu phía trước cho tới khi bộ đệm vơi bớt. Hình dung chiếc xô hứng nước có van tự động: xô đầy thì van tự khóa chứ không để nước tràn ra sàn. Với nguồn là file log, việc dừng đọc không làm mất gì vì dòng log vẫn nằm trong file và checkpoint vẫn nhớ vị trí.
+  - drop_newest: vứt bỏ dữ liệu mới đến để hệ thống không bị dừng (chấp nhận mất dữ liệu).
+Hiện tượng "dừng nhận" lan ngược dần về phía trước gọi là backpressure (áp lực ngược). Trong project, khi ClickHouse chết, áp lực ngược lan về tới Kafka – nơi có sức chứa lớn nhất – và dữ liệu nằm chờ an toàn ở đó (kiểm chứng ở mục 4.4.2, cấu hình chi tiết ở mục 8.2).
+
 3.2.8. End-to-End Acknowledgements (Cơ chế xác nhận đầu-cuối)
 
 Trước tiên, để hiểu cơ chế này khi kết hợp với Kafka, cần nắm hai khái niệm ngắn gọn:
@@ -303,8 +385,9 @@ Lưu ý chi tiết thiết kế: việc dùng ký tự đại diện (*.log) ở
 2. vector/out-clickhouse.toml (Đầu ra cho chế độ direct - mốc 3):
 Chỉ chứa Sink ghi thẳng vào ClickHouse với cơ chế gom lô 1.000 dòng hoặc 2 giây. Container vector ở chế độ direct nạp ghép collect.toml + out-clickhouse.toml.
 
-3. vector/out-kafka.toml (Đầu ra cho Vector Agent ở chế độ kafka - mốc 4):
-Chỉ chứa Sink đẩy dữ liệu dạng JSON vào Kafka topic logs với key_field = "service". Container vector-agent nạp ghép collect.toml + out-kafka.toml.
+3. vector/out-kafka.toml (Đầu ra cho Vector Agent ở chế độ kafka):
+Chứa Sink đẩy dữ liệu dạng JSON vào Kafka topic logs với key_field = "service". Ở mốc 5, file này được bổ sung thêm một Transform slim_for_kafka (bỏ ba trường thừa file, source_type, timestamp), nén lz4, chờ gom lô 1 giây (linger.ms) và bộ đệm trên đĩa (chi tiết và số liệu ở mục 8.2, 8.3). Container vector-agent nạp ghép collect.toml + out-kafka.toml.
+Bản cấu hình trước tối ưu được giữ lại thành file vector/out-kafka.baseline.toml; có thể bật lại tạm thời qua biến môi trường VECTOR_AGENT_OUT để đo so sánh hoặc trình diễn (mục 8.1).
 
 4. vector/aggregator.toml (Cấu hình độc lập cho Vector Aggregator - mốc 4):
 Đứng riêng một mình, không ghép với collect.toml. Chứa Source đọc và giải mã JSON từ Kafka topic logs (consumer group vector-clickhouse) và Sink ghi theo lô vào ClickHouse có bật acknowledgements.enabled = true (giúp khắc phục rủi ro mất log phát hiện ở Lỗi #4 khi thử nghiệm tắt ClickHouse).
@@ -324,7 +407,7 @@ Lưu ý: Sơ đồ trên là sơ đồ minh họa vai trò và cấu hình của
 Các điểm thiết kế đáng chú ý trong project:
   - Dùng chung một nơi định nghĩa VRL: toàn bộ logic đọc file và chuẩn hóa chỉ nằm ở collect.toml, nên khi sửa cấu hình parse hoặc thêm nguồn mới, cả hai chế độ direct và kafka đều tự động đồng bộ.
   - Dùng chung volume checkpoint khi đổi chế độ: hai container vector (direct) và vector-agent (kafka) cùng gắn chung named volume vector_data vào /var/lib/vector và giữ nhất quán tên nguồn (nginx_file, app_files) cùng đường dẫn file. Thiết kế này giúp kế thừa trạng thái đọc file khi chuyển qua lại hai chế độ bằng script switch-mode.ps1. Lưu ý kỹ thuật: cách làm này chỉ an toàn với điều kiện hai bộ Vector KHÔNG chạy đồng thời trên cùng trạng thái checkpoint (script luôn dừng bộ cũ trước khi bật bộ mới) và Source ID, vị trí file, quyền truy cập được giữ nhất quán; dù vậy vẫn không khẳng định tuyệt đối không bao giờ phát sinh trùng hoặc sót dòng trong mọi tình huống biên.
-  - Chuẩn hóa ngay tại Agent: vì Vector Agent đã parse log sang JSON đồng nhất trước khi đẩy vào Kafka, nếu sau này mở rộng thêm một hệ thống thứ hai cùng đọc topic logs thì có thể sử dụng ngay dữ liệu sạch mà không phải viết lại bộ parse. Qua kiểm tra thực tế ở Phiên 13, bản tin trong Kafka hiện vẫn còn kèm một vài trường phụ của Source (file, source_type, timestamp); ở giai đoạn tối ưu mốc 5 có thể dùng lệnh del() tại Agent để loại bỏ nhằm tiết kiệm băng thông.
+  - Chuẩn hóa ngay tại Agent: vì Vector Agent đã parse log sang JSON đồng nhất trước khi đẩy vào Kafka, nếu sau này mở rộng thêm một hệ thống thứ hai cùng đọc topic logs thì có thể sử dụng ngay dữ liệu sạch mà không phải viết lại bộ parse. Qua kiểm tra thực tế ở Phiên 13, bản tin trong Kafka còn kèm một vài trường phụ của Source (file, source_type, timestamp); ở mốc 5, ba trường này đã được loại bỏ bằng lệnh del() tại Agent, giúp kích thước JSON mỗi bản tin giảm 29% (mục 8.3).
   - Lưu ý vận hành từ lỗi thực tế: quá trình kiểm tra cấu hình bằng vector validate trước khi chạy đã phát hiện sớm bẫy thay biến môi trường trong dòng chú thích ở out-clickhouse.toml (chi tiết tại Lỗi #2, Chương 9).
 
 3.3.2. Cách chuẩn hóa hai nguồn log khác nhau về cùng một lược đồ
@@ -397,8 +480,7 @@ Trong toàn bộ kiến trúc, Vector đóng vai trò cầu nối trực tiếp 
   - Cụ thể: nhờ Vector chuẩn hóa toàn bộ ts về múi giờ UTC, ép level thành chữ hoa thống nhất (INFO/WARN/ERROR), quy đổi độ trễ về cùng đơn vị mili giây và gán rõ tên service, các câu truy vấn SQL trong Grafana mới có thể thống kê xuyên suốt tất cả dịch vụ trên cùng một màn hình mà không cần xử lý lại chuỗi phức tạp lúc truy vấn.
 
 
-CHƯƠNG 4. APACHE KAFKA - TẦNG HÀNG ĐỢI VÀ LƯU CHUYỂN DÒNG LOG [Đã có dữ liệu]
-
+CHƯƠNG 4. APACHE KAFKA - TẦNG HÀNG ĐỢI VÀ LƯU CHUYỂN DÒNG LOG
 4.1. Định nghĩa lớn: Apache Kafka là gì?
 
 Khái niệm:
@@ -671,8 +753,7 @@ Kết luận rút ra từ thực nghiệm:
 Trong suốt thời gian ClickHouse ngừng hoạt động, vị trí đã xác nhận đọc (CURRENT-OFFSET) đứng yên hoàn toàn ở 7.147 (Partition 0, 1) và 11.577 (Partition 2), trong khi LOG-END-OFFSET tiếp tục tăng và LAG tăng tương ứng. Điều này chứng minh bằng số liệu thực tế rằng log đã được giữ an toàn trên đĩa của Kafka thay vì nằm trong RAM của Vector. Ngay khi ClickHouse hoạt động trở lại, Vector Aggregator tự động đọc bù toàn bộ phần tồn đọng và đưa LAG về mức 1 đến 2 mà không cần can thiệp thủ công.
 
 
-CHƯƠNG 5. CLICKHOUSE - TẦNG LƯU TRỮ VÀ TRUY VẤN PHÂN TÍCH LOG [Đã có dữ liệu nền + v1; v2 bổ sung ở Mốc 5]
-
+CHƯƠNG 5. CLICKHOUSE - TẦNG LƯU TRỮ VÀ TRUY VẤN PHÂN TÍCH LOG
 5.1. Định nghĩa lớn: ClickHouse là gì?
 
 Khái niệm:
@@ -718,12 +799,15 @@ Theo khuyến nghị từ tài liệu chính thức của ClickHouse, dữ liệ
 
 Khái niệm Granule và Sparse Primary Index:
 Với các bảng chứa hàng tỷ dòng log, nếu lập chỉ mục trỏ tới từng dòng riêng lẻ (giống chỉ mục B-tree truyền thống) thì bản thân bộ chỉ mục sẽ khổng lồ và không thể nằm gọn trong RAM.
-ClickHouse giải quyết bằng cách sắp xếp vật lý dữ liệu trong mỗi Part theo biểu thức ORDER BY, rồi chia thành các khối nhỏ gọi là Granule (mặc định mỗi Granule gồm 8.192 dòng). Chỉ mục chính của ClickHouse chỉ lưu đúng MỘT mốc đại diện (giá trị dòng đầu tiên) cho mỗi khối 8.192 dòng đó — gọi là Sparse Primary Index (chỉ mục chính dạng thưa). Nhờ kích thước cực nhỏ, chỉ mục này luôn nằm sẵn trong RAM và giúp ClickHouse bỏ qua hàng loạt Granule chắc chắn không chứa dữ liệu cần tìm.
+ClickHouse giải quyết bằng cách sắp xếp vật lý dữ liệu trong mỗi Part theo biểu thức ORDER BY, rồi chia thành các khối nhỏ gọi là Granule (mặc định mỗi Granule gồm 8.192 dòng, hoặc ít hơn nếu khối dữ liệu đã đạt khoảng 10 MB – điều kiện nào đến trước). Chỉ mục chính của ClickHouse chỉ lưu đúng MỘT mốc đại diện (giá trị dòng đầu tiên) cho mỗi khối 8.192 dòng đó — gọi là Sparse Primary Index (chỉ mục chính dạng thưa). Nhờ kích thước cực nhỏ, chỉ mục này luôn nằm sẵn trong RAM và giúp ClickHouse bỏ qua hàng loạt Granule chắc chắn không chứa dữ liệu cần tìm.
 
 Ví dụ ảnh hưởng của thứ tự cột trong ORDER BY:
 Giả sử một bảng sự kiện lưu dữ liệu của 10 dịch vụ khác nhau:
   - Nếu đặt ORDER BY (created_at): các dòng log của 10 dịch vụ nằm xen kẽ nhau theo thời gian. Khi cần lọc riêng dữ liệu của dịch vụ auth-api, gần như Granule nào cũng có lẫn vài dòng của auth-api nên ClickHouse phải đọc rất nhiều khối.
   - Nếu đặt ORDER BY (service_name, severity, created_at): toàn bộ dữ liệu của auth-api được xếp liền kề thành một cụm riêng. Khi truy vấn lọc service_name = 'auth-api', chỉ mục chính lập tức khoanh vùng đúng cụm đó và bỏ qua phần lớn dữ liệu của 9 dịch vụ còn lại.
+
+Câu hỏi hay gặp: đưa service, severity lên trước cột thời gian thì truy vấn chỉ lọc theo thời gian có bị chậm đi không?
+Có, nhưng ở mức chấp nhận được khi các cột đứng trước có rất ít giá trị khác nhau. Với ORDER BY (created_at), "1 giờ gần nhất" nằm liền thành một khúc nên đọc rất ít. Với ORDER BY (service_name, severity, created_at), khoảng thời gian đó bị chia ra theo từng tổ hợp dịch vụ và mức độ; mỗi tổ hợp phải đọc ít nhất một Granule. Nếu chỉ có vài chục tổ hợp thì phần đọc thêm không lớn, và ClickHouse vẫn dùng chỉ mục để khoanh vùng thời gian trong từng tổ hợp; nhưng nếu cột đứng đầu có hàng triệu giá trị (như mã người dùng) thì truy vấn theo thời gian sẽ chậm hẳn. Project đã đo đúng hiện tượng này bằng số liệu và bù lại bằng Materialized View (mục 8.5.6).
 
 Lưu ý bản chất rất quan trọng:
 Khác hẳn với khóa chính (PRIMARY KEY) trong MySQL hay PostgreSQL, biểu thức ORDER BY (và PRIMARY KEY) trong ClickHouse KHÔNG đảm bảo tính duy nhất của dòng dữ liệu. Nếu chèn hai dòng log giống hệt nhau hoàn toàn, ClickHouse vẫn lưu đủ cả hai dòng mà không báo lỗi trùng khóa.
@@ -779,7 +863,8 @@ Cách hoạt động:
 Mỗi khi có một khối dòng log mới được chèn vào bảng gốc, Materialized View lập tức chạy truy vấn tổng hợp (ví dụ đếm số log theo từng phút và từng dịch vụ) trên đúng khối vừa chèn đó, rồi đổ kết quả rút gọn sang một bảng đích riêng (thường dùng engine SummingMergeTree hoặc AggregatingMergeTree để tự cộng dồn các số liệu khi gộp Part). Khi mở dashboard, thay vì quét hàng chục triệu dòng log gốc, hệ thống chỉ cần đọc bảng tổng hợp nhỏ gọn hơn rất nhiều.
 
 Lưu ý quan trọng:
-Incremental Materialized View CHỈ xử lý những dữ liệu mới được chèn vào KỂ TỪ SAU thời điểm tạo view; nó không tự động tính toán lại dữ liệu cũ đã nằm sẵn trong bảng gốc (nếu cần cả số liệu lịch sử cũ thì phải tự chạy truy vấn nạp bù — backfill).
+  - Incremental Materialized View CHỈ xử lý những dữ liệu mới được chèn vào KỂ TỪ SAU thời điểm tạo view; nó không tự động tính toán lại dữ liệu cũ đã nằm sẵn trong bảng gốc (nếu cần cả số liệu lịch sử cũ thì phải tự chạy truy vấn nạp bù — backfill).
+  - Bảng đích dùng SummingMergeTree chỉ cộng dồn các dòng trùng khóa KHI gộp Part chạy nền. Vì việc gộp diễn ra không theo thời điểm cố định, tại một thời điểm bất kỳ bảng có thể còn nhiều dòng cùng một phút chưa được cộng. Do đó khi truy vấn vẫn phải dùng sum(...) kết hợp GROUP BY; nếu chỉ SELECT trực tiếp sẽ thấy số liệu bị tách thành nhiều dòng.
 
 5.2.8. Skip Index (Chỉ mục phụ bỏ qua khối dữ liệu)
 
@@ -823,6 +908,7 @@ Container clickhouse luôn chạy ở cả hai chế độ direct và kafka vớ
   - Lưu trữ và khởi tạo lược đồ: dữ liệu lưu trong named volume clickhouse_data (/var/lib/clickhouse); thư mục ./clickhouse/init được gắn chỉ đọc (:ro) vào /docker-entrypoint-initdb.d để tự động chạy file 01-schema.sql. Lưu ý vận hành quan trọng: cả việc tạo user mặc định từ .env lẫn việc chạy file SQL trong thư mục init chỉ thực hiện MỘT LẦN DUY NHẤT khi volume dữ liệu còn trống (đổi mật khẩu trong .env sau khi đã tạo volume sẽ không tự có hiệu lực trừ khi tạo lại volume hoặc đổi bằng lệnh SQL).
   - Giới hạn tài nguyên hệ điều hành: giới hạn RAM ở mức 2 GB (limits.memory: 2g) và tăng giới hạn số tệp mở đồng thời của Linux (ulimits.nofile mềm và cứng đều đặt 262.144) vì mỗi cột trong mỗi Part đều là tệp riêng trên đĩa.
   - Kiểm tra sức khỏe (Healthcheck): gọi định kỳ http://127.0.0.1:8123/ping mỗi 10 giây; chỉ khi ClickHouse khỏe mạnh thì Vector và Grafana mới khởi động.
+  - Thư mục SQL vận hành: toàn bộ thư mục ./clickhouse của project được gắn chỉ đọc vào container tại /projectops (thêm ở mốc 5), để chạy các file SQL đo đạc, chuyển đổi bảng bằng script scripts/ch-sql.ps1.
 
 5.3.2. Thiết kế bảng logs.logs phiên bản 1 (01-schema.sql)
 
@@ -841,21 +927,32 @@ Bảng logs.logs hiện tại sử dụng engine MergeTree với khóa sắp x�
 Lý do cố ý giữ bảng phiên bản 1 đơn giản (Quyết định #7):
 Bảng v1 cố ý sử dụng String thông thường, khóa sắp xếp chỉ gồm ORDER BY ts và chưa khai báo PARTITION BY hay TTL. Mục đích là tạo một mốc chuẩn "trước khi tối ưu" để ở giai đoạn mốc 5 có thể xây dựng bảng phiên bản 2 rồi dùng system.query_log và system.columns đo đạc, chứng minh sự cải thiện hiệu năng bằng số liệu thực tế thay vì tối ưu ngay từ đầu mà không có mốc đối chiếu.
 
-5.3.3. Định hướng bảng phiên bản 2 tối ưu [Dự kiến / Bổ sung sau ở Mốc 5]
+5.3.3. Bảng logs.logs phiên bản 2 (đã áp dụng ở mốc 5)
 
-Khi triển khai giai đoạn tối ưu mốc 5, lược đồ dự kiến cải tiến các hạng mục sau và đo so sánh trực tiếp với bảng v1:
-  - Chuyển các cột ít giá trị khác nhau (service, level, method, host) sang LowCardinality(String) để tăng tỷ lệ nén và tốc độ lọc.
-  - Thêm phân vùng theo ngày PARTITION BY toDate(ts).
-  - Đổi khóa sắp xếp sang ORDER BY (service, level, ts) giúp các truy vấn lọc theo dịch vụ và mức độ lỗi bỏ qua phần lớn Granule không liên quan.
-  - Thêm chính sách lưu trữ TTL toDateTime(ts) + INTERVAL 7 DAY kết hợp thiết lập ttl_only_drop_parts = 1.
-  - Bổ sung Skip Index cho tìm kiếm văn bản trên cột message (ghi rõ lưu ý phiên bản 25.3 so với 26.2) và tạo Materialized View tổng hợp số lượng log theo phút để tăng tốc các biểu đồ tổng quan trên Grafana.
+Ngày 2026-12-04, sau khi đo so sánh (benchmark), bảng logs.logs đã được chuyển sang phiên bản 2 bằng script migrate-v2.ps1 mà không mất dòng nào (chi tiết quy trình và số liệu ở mục 8.5). Các thay đổi so với phiên bản 1:
+  - Các cột ít giá trị khác nhau (service, level, host, method) chuyển sang LowCardinality(String).
+  - Cột ts dùng codec Delta kết hợp ZSTD; cột message dùng ZSTD mức 3.
+  - Phân vùng theo ngày: PARTITION BY toDate(ts).
+  - Khóa sắp xếp: ORDER BY (service, level, ts).
+  - Chính sách lưu trữ: TTL toDateTime(ts) + INTERVAL 7 DAY kèm ttl_only_drop_parts = 1.
+  - Skip Index tokenbf_v1 trên cột message (lưu ý phiên bản: dùng được trên 25.3, bị đánh dấu lỗi thời từ 26.2).
+
+Bổ sung bảng tổng hợp theo phút:
+  - Bảng logs.logs_per_minute (engine SummingMergeTree, phân vùng theo ngày, khóa sắp xếp minute, service, level, TTL 30 ngày) gồm các cột: minute (phút), service, level, logs (số log trong phút) và errors_5xx (số log HTTP 5xx trong phút).
+  - Materialized View logs.mv_logs_per_minute tự động tính và đổ số liệu vào bảng tổng hợp mỗi khi có log mới chèn vào logs.logs.
+
+Bảng phiên bản 1 cũ được giữ lại dưới tên logs.logs_v1_old để có thể quay lui; file khởi tạo clickhouse/init/01-schema.sql đã đổi sang phiên bản 2 cho những lần dựng hệ thống mới.
 
 
 5.4. Mối liên hệ của ClickHouse với các thành phần khác trong project
 
 Sơ đồ kết nối trực tiếp quanh ClickHouse:
 
-  [vector / vector-aggregator]  --(HTTP cổng 8123, gom batch)-->  [ClickHouse (logs.logs)]
+  [vector / vector-aggregator]  --(HTTP cổng 8123, gom batch)-->  [ClickHouse: logs.logs]
+                                                                         |
+                                                    (Materialized View tự tính khi INSERT)
+                                                                         v
+                                                                 [logs.logs_per_minute]
                                                                          ^
                                        (Native TCP cổng 9000, SQL)  -----+-----  [Grafana]
 
@@ -865,11 +962,10 @@ Chi tiết từng mối liên hệ:
   - Với Apache Kafka (gián tiếp qua Vector Aggregator):
     Trong chế độ kafka, nếu ClickHouse tạm dừng bảo trì hoặc gặp sự cố trong giới hạn 24 giờ, toàn bộ dòng log mới vẫn nằm an toàn trên đĩa của Kafka; ngay khi ClickHouse khởi động lại và đạt trạng thái healthy, dữ liệu tồn đọng được đọc bù đầy đủ vào bảng logs.logs (đã kiểm chứng thực tế tại mục 4.4.2).
   - Với Grafana:
-    Grafana kết nối trực tiếp vào ClickHouse thông qua cổng Native TCP clickhouse:9000. Toàn bộ biểu đồ trên dashboard và các luật cảnh báo đều hoạt động bằng cách gửi truy vấn SQL xuống bảng logs.logs, vì vậy cấu trúc cột và khóa sắp xếp của ClickHouse ảnh hưởng trực tiếp tới tốc độ phản hồi của Grafana.
+    Grafana kết nối trực tiếp vào ClickHouse thông qua cổng Native TCP clickhouse:9000. Ba biểu đồ tổng quan trên dashboard đọc bảng tổng hợp logs.logs_per_minute; bảng log lỗi chi tiết và các luật cảnh báo truy vấn trực tiếp bảng logs.logs. Vì vậy cấu trúc cột, khóa sắp xếp và việc có bảng tổng hợp hay không ảnh hưởng trực tiếp tới tốc độ phản hồi của Grafana.
 
 
-CHƯƠNG 6. GRAFANA - TẦNG TRỰC QUAN HÓA VÀ CẢNH BÁO [Dashboard: Đã có dữ liệu; Alert: Dự kiến / Bổ sung sau]
-
+CHƯƠNG 6. GRAFANA - TẦNG TRỰC QUAN HÓA VÀ CẢNH BÁO
 6.1. Định nghĩa lớn: Grafana là gì?
 
 Khái niệm:
@@ -944,7 +1040,8 @@ Vòng đời trạng thái của một cảnh báo:
   4. Resolved (Đã khắc phục): Khi sự cố được xử lý và chỉ số trở về ngưỡng an toàn, Grafana tự động gửi thêm một tin nhắn xác nhận tình trạng đã trở lại bình thường.
 
 Xử lý trạng thái No data và Error:
-Trong thực tế vận hành, một lỗi rất nghiêm trọng có thể xảy ra: chính cơ sở dữ liệu bị sập hoặc pipeline ngừng chảy khiến câu truy vấn không trả về dòng dữ liệu nào (No data) hoặc bị lỗi kết nối (Error). Nếu cấu hình mặc định chỉ coi đó là trạng thái bình thường, hệ thống sẽ im lặng hoàn toàn đúng lúc gặp sự cố nặng nhất! Do đó, với các luật giám sát sự sống của hệ thống, cần chủ động thiết lập hành vi khi gặp No data hoặc Error là chuyển ngay sang trạng thái Alerting để phát cảnh báo.
+Trong thực tế vận hành, có hai tình huống đặc biệt: câu truy vấn chạy được nhưng không trả về dòng dữ liệu nào (No data), hoặc câu truy vấn không chạy được, chẳng hạn vì cơ sở dữ liệu đang sập (Error). Mỗi luật cảnh báo tự chọn cách xử lý cho hai tình huống này (tham số noDataState và execErrState), ví dụ: coi là bình thường (OK), giữ trạng thái trước đó, chuyển sang trạng thái riêng No data/Error, hoặc chuyển thẳng sang báo động (Alerting).
+Cần cân nhắc kỹ: nếu mọi luật đều coi Error là bình thường thì hệ thống có thể im lặng đúng lúc gặp sự cố nặng nhất; ngược lại, nếu mọi luật đều báo động khi gặp Error thì một sự cố cơ sở dữ liệu sẽ sinh ra hàng loạt tin nhắn cùng lúc. Project chọn cách: chỉ một luật giám sát "sự sống" của pipeline báo động khi gặp No data/Error, các luật còn lại coi là bình thường (nguyên tắc "một sự cố – một cảnh báo", mục 8.6.5). Hành vi mặc định cụ thể của từng phiên bản Grafana nên kiểm chứng trực tiếp (ví dụ tắt cơ sở dữ liệu vài phút và quan sát) thay vì giả định.
 
 Multi-dimensional alert (Cảnh báo đa chiều):
 Khi câu truy vấn trong một Alert Rule trả về nhiều chuỗi dữ liệu kèm nhãn phân loại (ví dụ nhóm theo tên dịch vụ GROUP BY service), Grafana tự động tách mỗi dịch vụ thành một chuỗi cảnh báo độc lập. Nhờ vậy chỉ cần viết một luật duy nhất nhưng vẫn nhận được thông báo chỉ đích danh đúng dịch vụ nào đang gặp lỗi.
@@ -955,15 +1052,17 @@ Khi câu truy vấn trong một Alert Rule trả về nhiều chuỗi dữ liệ
   - Notification Policy (Chính sách định tuyến thông báo): Định nghĩa quy tắc phân phối — cảnh báo nào (dựa theo nhãn mức độ như warning hay critical, hoặc theo tên nhóm) sẽ gửi tới Contact Point nào, gom các cảnh báo gần nhau lại trong một tin nhắn để tránh spam, và sau bao lâu sẽ nhắc lại nếu sự cố vẫn chưa được giải quyết.
 
 
-6.3. Thiết kế cấu hình và Dashboard thực tế trong project [Đã có dữ liệu]
+6.3. Thiết kế cấu hình và Dashboard thực tế trong project
 
 6.3.1. Triển khai và Provisioning Grafana
 
 Trong docker-compose.yml, container grafana sử dụng phiên bản cố định grafana/grafana:11.6.0, mở cổng 3000 (http://localhost:3000), giới hạn RAM 512 MB và tự động cài đặt plugin ClickHouse qua biến môi trường GF_INSTALL_PLUGINS = grafana-clickhouse-datasource (lưu ý cần có kết nối Internet trong lần khởi động đầu tiên để tải plugin). Múi giờ hiển thị mặc định được đặt là Asia/Ho_Chi_Minh, trong khi tài khoản quản trị và thông tin ClickHouse đều lấy từ file .env.
 
-Hai lớp Provisioning đã được thiết lập và chạy ổn định:
+Ba lớp Provisioning đã được thiết lập và chạy ổn định:
   - Datasource (grafana/provisioning/datasources/clickhouse.yaml): Tự động khởi tạo nguồn dữ liệu mặc định tên ClickHouse (mã định danh cố định uid: clickhouse để file dashboard JSON tham chiếu ổn định), kết nối tới host clickhouse qua cổng 9000 bằng giao thức native vào cơ sở dữ liệu logs. Mật khẩu ClickHouse được khai báo trong mục secureJsonData để Grafana mã hóa khi lưu trữ.
-  - Dashboard (grafana/provisioning/dashboards/dashboards.yaml): Tự động quét thư mục ./grafana/dashboards (gắn chỉ đọc :ro vào container) cứ mỗi 30 giây để nạp các file định nghĩa dashboard JSON vào thư mục ProjectOps trên giao diện.
+  - Dashboard (grafana/provisioning/dashboards/dashboards.yaml): Tự động quét thư mục ./grafana/dashboards (gắn chỉ đọc :ro vào container) cứ mỗi 30 giây để nạp các file định nghĩa dashboard JSON vào thư mục ProjectOps trên giao diện. Tùy chọn allowUiUpdates: true cho phép sửa dashboard trên giao diện (sau khi sửa phải xuất lại JSON vào Git).
+  - Alerting (grafana/provisioning/alerting/alert-rules.yaml): nạp bộ luật cảnh báo từ file khi Grafana khởi động. Luật nạp từ file bị khóa trên giao diện kể cả với tài khoản Admin – muốn sửa phải sửa file rồi khởi động lại Grafana (giải thích ở mục 8.6.7).
+  - Riêng điểm nhận thông báo (Contact Point) Telegram hiện vẫn được tạo bằng tay trên giao diện, chưa khai báo bằng file.
 
 6.3.2. Dashboard tổng hợp "ProjectOps – Log Overview"
 
@@ -971,22 +1070,24 @@ Ban đầu ở mốc 3, 4 panel được tạo và xuất thành 4 file dashboar
 
 Chi tiết 4 Panel được bố trí theo lưới 2 hàng:
 
+Ghi chú mốc 5: sau khi đo so sánh hiệu năng (mục 8.5), ba panel đầu đã được chuyển sang đọc bảng tổng hợp logs.logs_per_minute thay vì bảng log gốc, vì bảng tổng hợp đọc ít dữ liệu hơn nhiều. Câu truy vấn dùng sum() thay cho count() vì bảng tổng hợp đã lưu sẵn số đếm theo từng phút. Panel 4 cần nội dung chi tiết từng dòng nên vẫn đọc bảng log gốc. Bản dashboard trước khi chuyển được lưu ở docs/_archive/moc5-truoc-toi-uu/.
+
 1. Panel "Số log theo service" (Hàng 1 trái — kiểu Time series, Min interval: 1m):
   - Mục đích: Theo dõi lưu lượng log sinh ra theo từng phút của từng dịch vụ (nginx, app-order, app-payment). Nếu một đường biểu đồ đột ngột tụt về 0 hoặc tăng dựng đứng, người vận hành phát hiện ngay dịch vụ bị treo hoặc bị tấn công/lỗi lặp.
   - Câu truy vấn SQL:
-      SELECT $__timeInterval(ts) AS time, service, count() AS logs
-      FROM logs.logs
-      WHERE $__timeFilter(ts)
+      SELECT $__timeInterval(minute) AS time, service, sum(logs) AS logs
+      FROM logs.logs_per_minute
+      WHERE $__timeFilter(minute)
       GROUP BY time, service
       ORDER BY time
 
 2. Panel "Tỉ lệ lỗi 5xx của nginx" (Hàng 1 phải — kiểu Time series, Min interval: 1m):
   - Mục đích: Theo dõi phần trăm yêu cầu HTTP bị lỗi phía máy chủ (mã trạng thái từ 500 trở lên) của nginx theo thời gian. Bình thường đường biểu đồ dao động quanh mức nền khoảng 5% (do traffic-gen tạo 1 lỗi / 20 yêu cầu); khi sự cố xảy ra đường này vọt lên rất dễ quan sát.
   - Câu truy vấn SQL:
-      SELECT $__timeInterval(ts) AS time,
-             countIf(status >= 500) * 100.0 / count() AS error_rate_pct
-      FROM logs.logs
-      WHERE $__timeFilter(ts) AND service = 'nginx'
+      SELECT $__timeInterval(minute) AS time,
+             sum(errors_5xx) * 100.0 / sum(logs) AS error_rate_pct
+      FROM logs.logs_per_minute
+      WHERE $__timeFilter(minute) AND service = 'nginx'
       GROUP BY time
       ORDER BY time
 
@@ -994,9 +1095,9 @@ Chi tiết 4 Panel được bố trí theo lưới 2 hàng:
   - Mục đích: Nhìn nhanh cơ cấu phân bố tổng số log theo từng mức INFO, WARN và ERROR trong khoảng thời gian đang xem.
   - Ghi nhận thực tế: Đây là một trong hai panel từng gặp Lỗi #3 (báo Data is missing a number field) do để kiểu mặc định Time series dù truy vấn không có cột thời gian; sau khi chuyển sang Pie chart và chọn Format Table đã hiển thị chính xác.
   - Câu truy vấn SQL:
-      SELECT level, count() AS logs
-      FROM logs.logs
-      WHERE $__timeFilter(ts)
+      SELECT level, sum(logs) AS logs
+      FROM logs.logs_per_minute
+      WHERE $__timeFilter(minute)
       GROUP BY level
 
 4. Panel "Log lỗi mới nhất" (Hàng 2 phải — kiểu Table, Format: Table):
@@ -1009,169 +1110,749 @@ Chi tiết 4 Panel được bố trí theo lưới 2 hàng:
       LIMIT 100
 
 
-6.4. Thiết kế hệ thống cảnh báo [Dự kiến / Bổ sung sau] và Mối liên hệ với các thành phần khác
+6.4. Hệ thống cảnh báo và mối liên hệ với các thành phần khác
 
-6.4.1. Thiết kế bộ cảnh báo cơ bản mốc 4 và định hướng mốc 5
+6.4.1. Bộ cảnh báo cơ bản ở mốc 4
 
-Phần hướng dẫn và truy vấn cho bộ cảnh báo mốc 4 đã được chuẩn bị hoàn chỉnh trong docs/04-moc4-kafka-va-alert.md và sẽ được cấu hình, kiểm thử giả lập sự cố trên giao diện Grafana rồi xuất sang thư mục provisioning.
+Ở mốc 4, hệ thống cảnh báo được dựng trên giao diện Grafana, kiểm thử bằng cách gây sự cố có chủ đích, rồi xuất sang file provisioning để lưu vào Git.
 
 1. Kênh nhận thông báo (Contact Point):
-Dự kiến tích hợp Telegram Bot (khởi tạo bot qua BotFather, lấy bot token và chat ID, gắn vào Default notification policy). Lưu ý bảo mật bắt buộc: không chụp ảnh làm lộ token và không đưa trực tiếp file chứa token thật lên kho Git (chỉ xuất phần luật cảnh báo hoặc truyền token qua biến môi trường).
+Một bot Telegram được tạo qua BotFather (lấy bot token và chat ID), khai báo trên giao diện với tên "Telegram bot token" và gắn làm nơi nhận cho các luật. Lưu ý bảo mật: bot token là bí mật, không chụp ảnh làm lộ token và không đưa file chứa token lên Git. File luật cảnh báo xuất ra chỉ chứa TÊN điểm nhận, không chứa token.
 
-2. Ba luật cảnh báo cơ bản (thư mục ProjectOps, chu kỳ đánh giá mỗi 1 phút):
-  - Luật 1 — Nginx 5xx rate cao:
-    Truy vấn tính tỷ lệ lỗi 5xx của nginx trong 1 phút gần nhất (dùng greatest(count(), 1) ở mẫu số để tránh lỗi chia cho 0 khi không có lưu lượng):
-      SELECT countIf(status >= 500) * 100.0 / greatest(count(), 1) AS value
-      FROM logs.logs
-      WHERE service = 'nginx' AND ts > now() - INTERVAL 1 MINUTE
-    Ngưỡng kích hoạt: lớn hơn 15% duy trì liên tục 2 phút (for = 2m) — cao hơn rõ rệt mức nền 5% nhằm tránh báo ảo. Kịch bản kiểm thử: chạy script scripts/simulate-5xx.ps1 bắn lỗi 500 liên tục trong 3 phút để quan sát đủ vòng đời Normal → Pending → Firing → Resolved.
+2. Ba luật cảnh báo ban đầu (thư mục ProjectOps, chu kỳ đánh giá mỗi 1 phút, thời gian chờ for = 1 phút):
+  - Nginx 5xx rate cao: tỷ lệ request lỗi 5xx của nginx trong 1 phút gần nhất lớn hơn 15% (mẫu số dùng greatest(count(), 1) để tránh chia cho 0).
+  - Không có log: tổng số log toàn hệ thống trong 2 phút gần nhất nhỏ hơn 1.
+  - App ERROR tăng cao: số log ERROR mỗi phút của từng ứng dụng lớn hơn 30 (cảnh báo đa chiều, tách theo cột service).
+Cả ba luật đã được kiểm thử bằng các kịch bản gây sự cố (bắn lỗi 500 bằng scripts/simulate-5xx.ps1, dừng container, tăng tỷ lệ lỗi ứng dụng) và gửi thành công thông báo Firing, Resolved về Telegram.
 
-  - Luật 2 — Không có log mới (giám sát đứt gãy pipeline):
-    Truy vấn đếm tổng số dòng log toàn hệ thống trong 2 phút gần nhất:
-      SELECT count() AS value
-      FROM logs.logs
-      WHERE ts > now() - INTERVAL 2 MINUTE
-    Ngưỡng kích hoạt: nhỏ hơn 1, duy trì 1 phút (for = 1m), đồng thời đặt chế độ Alert state if no data = Alerting để vẫn báo động kể cả khi ClickHouse chết. Kịch bản kiểm thử: dừng container vector-aggregator rồi bật lại.
-
-  - Luật 3 — App ERROR tăng cao (cảnh báo đa chiều theo từng dịch vụ):
-    Truy vấn đếm số log mức ERROR trong 1 phút gần nhất của các dịch vụ ứng dụng, tách theo cột service:
-      SELECT service, countIf(level = 'ERROR') AS value
-      FROM logs.logs
-      WHERE ts > now() - INTERVAL 1 MINUTE AND service LIKE 'app-%'
-      GROUP BY service
-    Ngưỡng kích hoạt: lớn hơn 30 lỗi/phút duy trì 2 phút (so với mức nền khoảng 6 lỗi/phút của app-order và 12 lỗi/phút của app-payment). Kịch bản kiểm thử: chỉnh ORDER_ERROR_RATE = 0.5 trong .env và khởi động lại riêng container app-order.
-
-3. Lưu trữ bền vững và định hướng tinh chỉnh mốc 5:
-  - Sau khi kiểm thử thành công 3 luật cơ bản, xuất định dạng YAML lưu vào grafana/provisioning/alerting/alert-rules.yaml để đồng bộ vào Git (tránh mất cấu hình khi dọn volume).
-  - Ở giai đoạn tinh chỉnh mốc 5, dự kiến phân rõ hai mức cảnh báo warning và critical, đồng thời mở rộng cảnh báo cho chính hạ tầng pipeline: chỉ số Consumer Lag của Kafka, lỗi ghi dữ liệu của Vector và độ trễ phân vị thứ 95 (p95) của Nginx dựa trên cột latency_ms.
+3. Từ mốc 4 sang mốc 5:
+Các con số 15%, 30 lỗi/phút và 1 phút ở mốc 4 được chọn theo ước lượng. Ở mốc 5, bộ luật được thay bằng 6 luật mới với ngưỡng đặt theo mức nền đo thực tế, hai mức độ warning/critical, luật độ tươi dữ liệu thay cho luật "Không có log", và nguyên tắc "một sự cố – một cảnh báo". Toàn bộ quá trình đo, lý do từng con số và kết quả kiểm thử được trình bày ở mục 8.6. Bản luật mốc 4 được lưu ở docs/_archive/moc5-truoc-toi-uu/alert-rules.yaml.
 
 6.4.2. Mối liên hệ của Grafana với các thành phần khác trong project
 
   - Với ClickHouse (kết nối trực tiếp): Grafana khai báo phụ thuộc điều kiện clickhouse khỏe mạnh (service_healthy) rồi kết nối qua giao thức Native TCP trên cổng clickhouse:9000. Mọi biểu đồ và luật cảnh báo đều dựa trực tiếp vào năng lực truy vấn SQL trên bảng logs.logs. Khi bảng ClickHouse được tối ưu khóa sắp xếp và Materialized View ở mốc 5, tốc độ tải dashboard trên Grafana cũng được cải thiện tương ứng.
-  - Với Vector và Kafka (liên hệ gián tiếp nhưng chặt chẽ): Grafana không đọc trực tiếp từ Vector hay Kafka, nhưng lại là "tấm gương" phản chiếu tình trạng của toàn bộ đường ống phía trước. Việc Vector chuẩn hóa tốt múi giờ UTC, mức độ lỗi và đơn vị độ trễ giúp các câu SQL trên Grafana ngắn gọn và chính xác; ngược lại, khi màn hình Grafana xuất hiện khoảng trống dữ liệu hoặc kích hoạt cảnh báo "Không có log mới", đó là tín hiệu đầu tiên dẫn người vận hành đi kiểm tra trạng thái Vector và chỉ số Consumer Lag trên Kafka để khoanh vùng sự cố.
+  - Với Vector và Kafka (liên hệ gián tiếp nhưng chặt chẽ): Grafana không đọc trực tiếp từ Vector hay Kafka, nhưng lại là "tấm gương" phản chiếu tình trạng của toàn bộ đường ống phía trước. Việc Vector chuẩn hóa tốt múi giờ UTC, mức độ lỗi và đơn vị độ trễ giúp các câu SQL trên Grafana ngắn gọn và chính xác; ngược lại, khi màn hình Grafana xuất hiện khoảng trống dữ liệu hoặc kích hoạt cảnh báo độ tươi dữ liệu, đó là tín hiệu đầu tiên dẫn người vận hành đi kiểm tra trạng thái Vector và chỉ số Consumer Lag trên Kafka để khoanh vùng sự cố.
 
 
-CHƯƠNG 7. HƯỚNG DẪN TRIỂN KHAI VÀ VẬN HÀNH (RUNBOOK CƠ BẢN) [Đã có dữ liệu]
+CHƯƠNG 7. HƯỚNG DẪN TRIỂN KHAI VÀ VẬN HÀNH (RUNBOOK CƠ BẢN)
+
+Chương này dành cho người lần đầu tiếp nhận hệ thống: làm theo đúng thứ tự là dựng được toàn bộ pipeline từ một máy trống. Điểm neo: giống như cuốn hướng dẫn lắp ráp đồ nội thất – không cần hiểu vì sao từng con ốc nằm ở đó, chỉ cần làm đúng thứ tự từng bước; còn muốn hiểu "vì sao" thì đọc các chương 3 đến 6.
+File README.md ở thư mục gốc của kho mã nguồn là bản rút gọn của chương này.
+
 
 7.1. Yêu cầu hệ thống và chuẩn bị môi trường
-- Cấu hình phần cứng và phần mềm đã kiểm chứng trên máy triển khai (Windows 11, Docker Desktop WSL2, RAM cấp cho Docker 7.6 GB, PowerShell 5.1).
-- Bảng quy hoạch toàn bộ các cổng (port) sử dụng trong hệ thống.
-- Sử dụng script check-env.ps1 để kiểm tra sẵn sàng trước khi triển khai.
+
+Cấu hình đã kiểm chứng trên máy triển khai:
+  - Windows 11, CPU Intel Core i7-12700H, RAM 15,7 GB.
+  - Docker Desktop (backend WSL2), RAM cấp cho Docker 7,6 GB; Docker Compose v2; Git; PowerShell 5.1.
+  - Khuyến nghị tối thiểu: RAM máy 8 GB (nên 16 GB), RAM cấp cho Docker từ 4 GB, ổ đĩa trống từ 10 GB.
+
+Các cổng (port) hệ thống sử dụng:
+  - 3000: Grafana (giao diện web).
+  - 8080: Nginx demo.
+  - 8081: Kafka UI (chỉ ở chế độ kafka).
+  - 8123: ClickHouse HTTP (Vector ghi dữ liệu, kiểm tra /ping).
+  - 9000: ClickHouse Native TCP (Grafana, clickhouse-client).
+  - 8686: API của Vector (container vector hoặc vector-agent).
+  - 8687: API của vector-aggregator (chỉ ở chế độ kafka).
+  - 29092: Kafka cho các công cụ chạy trên máy Windows.
+
+Kiểm tra máy trước khi triển khai (script chỉ đọc, không thay đổi gì):
+      powershell -ExecutionPolicy Bypass -File .\scripts\check-env.ps1
+Script in ra hệ điều hành, RAM, CPU, ổ đĩa, phiên bản Docker/Compose/Git/WSL, RAM Docker đang được cấp và các cổng trên có đang bị chương trình khác chiếm không.
+
+Lưu ý khi chạy script trên Windows:
+Windows mặc định chặn chạy file .ps1 (chính sách Execution Policy) và không tự chạy file nằm ở thư mục hiện tại nếu không ghi rõ .\ phía trước. Điểm neo: hai cơ chế này giống Linux – phải gõ ./script.sh vì thư mục hiện tại không nằm trong PATH, và file phải có quyền thực thi (chmod +x). Vì vậy mọi lệnh chạy script trong tài liệu đều có dạng powershell -ExecutionPolicy Bypass -File .\scripts\<tên>.ps1: tùy chọn Bypass chỉ áp dụng cho đúng một lần chạy đó, không thay đổi cài đặt bảo mật của máy.
+
 
 7.2. Quy trình khởi chạy từ đầu
-- Tạo file biến môi trường .env từ .env.example (quy ước bảo mật không đẩy .env lên Git và lưu định dạng UTF-8 không BOM).
-- Tải trước các Docker image ổn định bằng script pull-images.ps1 (tải tuần tự, có thử lại).
-- Kiểm tra cú pháp cấu hình trước khi chạy thật (docker compose config và vector validate).
+
+  1. Tạo file biến môi trường từ file mẫu (chỉ làm một lần):
+        Copy-Item .env.example .env
+     File .env chứa tài khoản ClickHouse, Grafana và các biến điều khiển (chế độ chạy, tỷ lệ lỗi giả lập). File này nằm trong .gitignore nên không bị đưa lên Git. Nếu muốn đổi mật khẩu thì đổi TRƯỚC lần chạy đầu tiên, vì ClickHouse chỉ tạo tài khoản khi volume dữ liệu còn trống.
+  2. Tải trước các Docker image (tải lần lượt, tự thử lại khi lỗi mạng – xem Lỗi #1):
+        powershell -ExecutionPolicy Bypass -File .\scripts\pull-images.ps1
+  3. Kiểm tra cú pháp cấu hình trước khi chạy thật:
+        docker compose config --quiet
+        docker compose run --rm --no-deps vector validate --no-environment /etc/vector/collect.toml /etc/vector/out-clickhouse.toml
+  4. Khởi động theo chế độ mong muốn (khuyến nghị chạy direct trước để kiểm tra, rồi mới chuyển kafka):
+        powershell -ExecutionPolicy Bypass -File .\scripts\switch-mode.ps1 -Mode direct
+  5. Mở Grafana tại http://localhost:3000, đăng nhập bằng tài khoản trong .env. Datasource ClickHouse, dashboard "ProjectOps – Log Overview" và bộ cảnh báo đã được nạp sẵn từ file (provisioning). Riêng điểm nhận thông báo Telegram cần tạo trên giao diện (Alerting → Contact points) theo hướng dẫn ở docs/04-moc4-kafka-va-alert.md.
+
+Lần dựng mới từ volume trống, ClickHouse tự tạo thẳng bảng phiên bản 2 (đã tối ưu) cùng bảng tổng hợp. Hệ thống đang chạy bảng phiên bản 1 thì chuyển bằng script migrate-v2.ps1 (mục 8.5.7).
+
 
 7.3. Quy trình chuyển đổi chế độ và kiểm tra từng chặng
-- Chuyển đổi giữa chế độ direct và kafka bằng script switch-mode.ps1.
-- Checklist các lệnh kiểm tra nhanh dọc theo pipeline: trạng thái container, API Vector, topic và consumer lag Kafka, truy vấn đếm log ClickHouse, giao diện Kafka UI và Grafana.
-- Quy tắc dừng và dọn dẹp an toàn (phân biệt docker compose down giữ dữ liệu và docker compose down -v xóa toàn bộ volume).
+
+Đổi chế độ LUÔN dùng script (không sửa .env bằng tay khi hệ thống đang chạy, vì Docker Compose không tự dừng bộ Vector cũ, dẫn tới hai bộ Vector cùng đọc một file và log bị ghi trùng):
+      powershell -ExecutionPolicy Bypass -File .\scripts\switch-mode.ps1 -Mode kafka
+      powershell -ExecutionPolicy Bypass -File .\scripts\switch-mode.ps1 -Mode direct
+      powershell -ExecutionPolicy Bypass -File .\scripts\switch-mode.ps1 -Mode status
+
+Kiểm tra từng chặng từ nguồn đến đích (chặng nào hỏng thì dừng lại sửa chặng đó):
+  1. Trạng thái container: docker compose ps.
+  2. Nguồn log: docker compose exec nginx tail -n 3 /var/log/nginx-app/access.log
+  3. Vector: curl.exe http://localhost:8686/health ; docker compose exec vector-agent vector top
+  4. Kafka (chế độ kafka): xem bản tin mẫu và LAG
+        docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic logs --max-messages 5
+        docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --group vector-clickhouse
+     Hoặc xem trực quan tại Kafka UI: http://localhost:8081
+  5. ClickHouse: curl.exe http://localhost:8123/ping và câu truy vấn đếm log mới (mục 9.3.3).
+  6. Grafana: dashboard có dữ liệu mới, không có cảnh báo đang Firing.
+Lưu ý PowerShell: dùng curl.exe thay vì curl (trong PowerShell 5.1, curl là tên gọi tắt của lệnh Invoke-WebRequest); xuống dòng giữa một câu lệnh dài bằng dấu backtick (`).
 
 
-CHƯƠNG 8. TỐI ƯU HÓA HỆ THỐNG VÀ ĐÁNH GIÁ HIỆU NĂNG (MỐC 5) [Một phần đã có dữ liệu; phần đo đạc bổ sung sau]
+7.4. Dừng hệ thống, giải phóng RAM và dọn dữ liệu an toàn
 
-8.1. Tối ưu độ bền dữ liệu và băng thông truyền tải
-- Đã hoàn thành: Bật End-to-End Acknowledgements trên Vector Aggregator để đảm bảo không mất log khi ClickHouse gặp sự cố.
-- Dự kiến bổ sung: Bật Disk Buffer cho Vector, bật nén LZ4 trên Kafka sink và loại bỏ các trường thừa (file, source_type, timestamp) ngay tại Vector Agent; đo so sánh dung lượng mạng trước/sau.
+Điểm neo: dữ liệu nằm trong named volume (mục 2.1), không nằm trong container. Vì vậy tắt máy, dừng hay xóa container đều không làm mất dữ liệu; chỉ xóa volume mới làm mất.
 
-8.2. Tối ưu chính sách lưu trữ (Retention)
-- Đã hoàn thành: Thiết lập retention 24 giờ trên Kafka topic logs.
-- Dự kiến bổ sung: Thiết lập phân vùng theo ngày và TTL 7 ngày kèm ttl_only_drop_parts trên ClickHouse.
+  - Tạm dừng để giải phóng RAM (giữ nguyên dữ liệu):
+        docker compose --profile direct --profile kafka stop
+    Chạy lại: docker compose up -d. Nếu sau khi dừng mà tiến trình vmmem của Windows vẫn chiếm nhiều RAM, thoát Docker Desktop rồi chạy wsl --shutdown.
+  - Xóa log nhưng giữ cấu trúc bảng (pipeline vẫn ghi tiếp bình thường):
+        docker compose exec clickhouse clickhouse-client --user <user> --password <mật khẩu> -q "TRUNCATE TABLE logs.logs"
+    (bảng tổng hợp: TRUNCATE TABLE logs.logs_per_minute)
+  - Xóa có chọn lọc một số volume (phải down trước): docker volume rm projectops_nginx_logs projectops_app_logs projectops_kafka_data
+  - Làm lại từ đầu (xóa TOÀN BỘ volume):
+        docker compose --profile direct --profile kafka down -v
+    Cảnh báo: dashboard và luật cảnh báo sẽ tự nạp lại từ file, nhưng điểm nhận thông báo Telegram tạo bằng tay trên giao diện sẽ mất.
+  - Tắt máy: an toàn. Khi bật lại, mở Docker Desktop, các container có restart: unless-stopped sẽ tự chạy lại. Khoảng thời gian máy tắt sẽ là một khoảng trống trên biểu đồ (vì các service sinh log cũng tắt), không phải mất dữ liệu.
 
-8.3. Tối ưu hiệu năng truy vấn ClickHouse và so sánh số liệu trước/sau
-- Phương pháp đo đạc khách quan bằng system.query_log (chỉ số read_rows, read_bytes, query_duration_ms), system.columns và EXPLAIN indexes = 1.
-- Bảng so sánh kết quả giữa bảng v1 (chưa tối ưu) và bảng v2 (LowCardinality, ORDER BY tối ưu, Partition, Skip Index, Materialized View).
 
-8.4. Tinh chỉnh cảnh báo và kiểm thử chịu lỗi (Chaos Testing)
-- Tổng hợp kết quả tinh chỉnh ngưỡng, thời gian pending và thử nghiệm gây lỗi có chủ đích.
+7.5. Danh sách script tiện ích
+
+  - scripts/check-env.ps1: kiểm tra môi trường máy (chỉ đọc).
+  - scripts/pull-images.ps1: tải lần lượt các image, tự thử lại khi lỗi mạng.
+  - scripts/switch-mode.ps1: chuyển đổi chế độ direct và kafka an toàn (-Mode direct | kafka | status).
+  - scripts/simulate-5xx.ps1: giả lập sự cố bằng cách bắn request lỗi 500 vào Nginx (-Seconds, -PerSecond) để kiểm thử cảnh báo.
+  - scripts/measure-kafka.ps1: đo lưu lượng, số byte trên đĩa và kích thước JSON của bản tin Kafka (chỉ đọc).
+  - scripts/ch-sql.ps1: chạy một file .sql trong container ClickHouse (đọc tài khoản từ .env).
+  - scripts/migrate-v2.ps1: chuyển bảng ClickHouse sang phiên bản 2 hoặc quay lui (-Rollback).
+
+Giả lập sự cố bằng biến môi trường: sửa ORDER_ERROR_RATE hoặc PAYMENT_ERROR_RATE trong .env (ví dụ 0.3) rồi chạy docker compose up -d app-order để tăng tỷ lệ log lỗi của ứng dụng; đổi lại giá trị cũ để khôi phục.
 
 
-CHƯƠNG 9. NHẬT KÝ SỰ CỐ, XỬ LÝ LỖI VÀ RUNBOOK KHẮC PHỤC [Đã có dữ liệu]
+CHƯƠNG 8. TỐI ƯU HÓA HỆ THỐNG VÀ ĐÁNH GIÁ HIỆU NĂNG (MỐC 5)
+
+Mốc 5 hỏi điều gì?
+Đến hết mốc 4, hệ thống đã CHẠY ĐÚNG: log đi từ ứng dụng qua Vector, Kafka, ClickHouse rồi lên Grafana, có cảnh báo gửi về Telegram. Mốc 5 không thêm thành phần mới nào, mà đặt một câu hỏi khác: "Chạy đúng rồi, nhưng chạy có TỐT không?". Đề bài chia chữ "tốt" thành bốn câu hỏi cụ thể, mỗi câu có thể hình dung bằng một tình huống đời thường:
+  - Buffering (đệm dữ liệu): khi một khâu bị kẹt, dữ liệu chờ ở đâu và có bị rơi mất không? Giống như kẹt xe trên cầu: xe dồn lại ở đâu, có chiếc nào bị rơi xuống sông không?
+  - Retention (thời hạn lưu trữ): dữ liệu cũ được giữ bao lâu rồi tự dọn? Giống hộp thư email tự xóa thư trong thùng rác sau 30 ngày.
+  - Query performance (hiệu năng truy vấn): khi dữ liệu lên tới hàng triệu dòng, mở dashboard có còn nhanh không? Giống việc tìm một cuốn sách trong thư viện hàng triệu cuốn.
+  - Alerts tuned (cảnh báo được tinh chỉnh): cảnh báo có báo đúng lúc, không báo nhầm, không bỏ sót không? Giống chuông báo cháy: không được kêu mỗi lần chiên trứng, nhưng bắt buộc phải kêu khi cháy thật.
+
+Nguyên tắc xuyên suốt: ĐO – SỬA – ĐO LẠI
+Điểm neo: ở mục 4.4.2, project đã làm đúng nguyên tắc này một lần với phép thử tắt ClickHouse. Lần đo đầu cho thấy LAG không tăng (phát hiện rủi ro mất log), sau đó sửa cấu hình (bật acknowledgements), rồi đo lại thấy LAG tăng từ 32 lên 189 và về lại 1 (chứng minh đã sửa đúng).
+Toàn bộ chương này áp dụng đúng quy trình đó cho từng hạng mục. Lý do rất đơn giản: nói "đã tối ưu" mà không có số liệu trước và sau thì không có căn cứ nào để người đánh giá tin rằng hệ thống tốt hơn.
+
+
+8.1. Phương pháp đo đạc chung
+
+Ba quy tắc được áp dụng cho mọi phép đo trong chương:
+  1. So sánh công bằng: hai phiên bản (trước và sau tối ưu) phải được đo với cùng lưu lượng hoặc cùng bộ dữ liệu. Ví dụ ở phép đo Kafka, cả hai lần đều có khoảng 7,2 bản tin mỗi giây; ở phép đo ClickHouse, hai bảng chứa cùng 1 triệu dòng giống hệt nhau.
+  2. Ưu tiên chỉ số ổn định: thời gian chạy truy vấn (tính bằng mili giây) dao động theo việc máy đang bận hay rảnh, có dữ liệu trong bộ nhớ đệm hay chưa. Ngược lại, số dòng và số byte phải đọc chỉ phụ thuộc vào thiết kế bảng. Vì vậy chương này dùng số dòng/byte đã đọc làm căn cứ chính.
+  3. Giữ lại phiên bản cũ để đo lại được: mọi cấu hình "trước tối ưu" đều được lưu thành file (thư mục docs/_archive/moc5-truoc-toi-uu/ và file vector/out-kafka.baseline.toml) để có thể chạy lại bất cứ lúc nào, phục vụ cả việc đo lại lẫn trình diễn trực tiếp.
+
+Bài học thực tế về quy tắc thứ 3:
+Ở lần đo băng thông Kafka đầu tiên (ngày 2026-12-04), hai lần đo "trước" và "sau" cho kết quả gần như trùng khớp (139,9 và 140,1 byte mỗi bản tin). Khi kiểm tra bản tin mẫu của lần đo "trước", project phát hiện nó đã không còn các trường thừa — nghĩa là container vector-agent đã tự khởi động lại (do máy và Docker Desktop khởi động lại) và nạp cấu hình mới từ trước khi đo. Mốc "trước" bị nhiễm. Từ đó, project giữ bản cấu hình cũ thành một file chạy được và thêm một "công tắc" (biến môi trường VECTOR_AGENT_OUT) để bật lại bản cũ khi cần đo. Bài học: chuẩn bị cấu hình mới xong thì phải đo mốc "trước" ngay, hoặc giữ bản cũ ở dạng chạy lại được.
+
+
+8.2. Tối ưu độ bền dữ liệu (Buffering)
+
+Điểm neo: mục 3.2.7 đã giới thiệu Buffer là "không gian giữ tạm dữ liệu" khi đích chưa nhận được, và mục 4.4.2 đã cho thấy tận mắt rằng vị trí dữ liệu nằm chờ quyết định dữ liệu có bị mất hay không.
+
+8.2.1. Các "bể chứa" dọc đường ống
+
+Có thể hình dung pipeline như một đường ống nước có nhiều bể chứa trung gian:
+
+  file log ──> [① bộ đệm vector-agent] ──> [② Kafka] ──> [③ bộ đệm vector-aggregator] ──> ClickHouse
+
+  - Bể ① (bộ đệm của Agent): trước mốc 5 nằm trong RAM. Nếu Kafka chết và container Agent khởi động lại trong lúc đó, dữ liệu đang chờ trong RAM sẽ mất.
+  - Bể ② (Kafka): nằm trên ổ đĩa, giữ 24 giờ, đã được kiểm chứng ở mục 4.4.2.
+  - Bể ③ (bộ đệm của Aggregator): nằm trong RAM, nhưng đã bật End-to-End Acknowledgements nên Kafka chỉ ghi nhận "đã đọc" sau khi ClickHouse ghi thành công.
+
+Có thể ví RAM như việc "ghi nhớ trong đầu" (nhanh, nhưng ngủ dậy là quên), còn bộ đệm trên đĩa như "ghi vào sổ tay" (chậm hơn một chút, nhưng ngủ dậy vẫn còn).
+
+8.2.2. Đã hoàn thành ở mốc 4: xác nhận đầu-cuối cho bể ③
+
+Cấu hình acknowledgements.enabled = true trong vector/aggregator.toml đã biến bể ③ từ "nơi có thể làm rơi dữ liệu" thành "nơi chỉ giữ hộ, Kafka vẫn là bản gốc". Bằng chứng: khi tắt ClickHouse, CURRENT-OFFSET đứng yên ở 7.147 và LAG tăng tới 189/307; khi bật lại, LAG về 1–2 (chi tiết tại 4.4.2 và Lỗi #4 ở Chương 9).
+
+8.2.3. Mốc 5: chuyển bể ① sang bộ đệm trên đĩa (Disk Buffer)
+
+Cấu hình thêm vào Sink Kafka trong vector/out-kafka.toml:
+      buffer.type = "disk"
+      buffer.max_size = 268435488
+      buffer.when_full = "block"
+
+Giải thích từng dòng:
+  - type = "disk": dữ liệu chờ được ghi xuống thư mục data_dir (named volume vector_data) thay vì nằm trong RAM.
+  - max_size = 268435488 byte (khoảng 256 MB): dung lượng tối đa của bộ đệm. Đây cũng là mức tối thiểu Vector yêu cầu đối với bộ đệm trên đĩa.
+  - when_full = "block": khi bộ đệm đầy, Vector DỪNG nhận thêm dữ liệu thay vì vứt bỏ dữ liệu mới (lựa chọn còn lại là drop_newest).
+
+Cơ chế "dừng nhận thêm" (Backpressure – áp lực ngược):
+Hãy hình dung một chiếc xô đang hứng nước dưới vòi có van tự động. Khi xô đầy, van tự khóa lại thay vì để nước tràn ra sàn. Trong pipeline cũng vậy: khi khâu phía sau bị kẹt và bộ đệm đầy, Vector ngừng đọc tiếp từ nguồn. Với nguồn là file log, việc dừng đọc không làm mất gì, vì dòng log vẫn nằm trong file và checkpoint vẫn nhớ vị trí; khi khâu phía sau thông trở lại, Vector đọc tiếp từ đúng chỗ đã dừng.
+
+Lưu ý: phép thử riêng cho Disk Buffer (tắt Kafka, khởi động lại Agent trong lúc Kafka chết, kiểm tra không có "lỗ hổng" dữ liệu) đã được chuẩn bị kịch bản nhưng chưa thực hiện; xem Chương 11.
+
+
+8.3. Tối ưu băng thông truyền tải (Vector Agent → Kafka)
+
+Tình huống đặt ra:
+Ở mục 3.3.1 và 4.3.3, khi xem trực tiếp bản tin trong topic logs, project nhận thấy mỗi bản tin còn mang theo ba trường do Vector tự gắn khi đọc file: file (đường dẫn file log), source_type (luôn là "file") và timestamp (thời điểm Vector đọc được dòng log). ClickHouse vốn bỏ qua ba trường này (nhờ skip_unknown_fields), nghĩa là chúng chỉ tốn băng thông mạng và dung lượng đĩa của Kafka mà không mang lại giá trị gì.
+
+8.3.1. Ba thay đổi
+
+  1. Bỏ trường thừa trước khi gửi: thêm Transform slim_for_kafka (đặt trong out-kafka.toml chứ không đặt trong collect.toml, để chế độ direct không bị ảnh hưởng) với ba lệnh VRL del(.file), del(.source_type), del(.timestamp). Hình ảnh đời thường: bỏ bớt lớp giấy gói không cần thiết trước khi gửi bưu kiện.
+  2. Nén dữ liệu bằng thuật toán lz4: compression = "lz4". Hình ảnh: nén thành file .zip trước khi gửi.
+  3. Chờ gom lô lâu hơn: librdkafka_options = { "linger.ms" = "1000" }, tức là thư viện kết nối Kafka được phép chờ tối đa 1 giây để gom nhiều bản tin thành một lô.
+
+Vì sao cần thay đổi thứ 3?
+Kafka nén theo TỪNG LÔ bản tin chứ không nén từng bản tin riêng lẻ. Pipeline demo chỉ sinh khoảng 7 log mỗi giây; nếu gửi gần như ngay lập tức thì mỗi lô chỉ có 1–2 bản tin và việc nén gần như vô ích (giống như nén một file .zip chỉ chứa một dòng chữ). Chờ 1 giây giúp mỗi lô có khoảng 7 bản tin rất giống nhau, thuật toán nén mới phát huy tác dụng. Đánh đổi: log đến Kafka chậm thêm tối đa khoảng 1 giây — chấp nhận được với dữ liệu log, nhưng sẽ không phù hợp với hệ thống giao dịch tiền cần độ trễ cực thấp.
+
+8.3.2. Cách đo
+
+Script scripts/measure-kafka.ps1 chụp trạng thái topic hai lần cách nhau 5 phút và tính ba chỉ số:
+  - Số bản tin mỗi giây: dùng để xác nhận hai lần đo có cùng lưu lượng.
+  - Số byte trên đĩa Kafka cho mỗi bản tin: phản ánh hiệu quả nén (Kafka lưu nguyên lô đã nén mà Producer gửi lên).
+  - Kích thước JSON trung bình mỗi bản tin (lấy mẫu 100 bản tin, chưa nén): phản ánh hiệu quả của việc bỏ trường thừa.
+
+8.3.3. Kết quả (đo ngày 2026-12-04, mỗi lần 303 giây)
+
+  - Số bản tin mỗi giây: trước 7,23 – sau 7,24 (bằng nhau, so sánh công bằng).
+  - Kích thước JSON mỗi bản tin: trước 358,7 ký tự – sau 254,6 ký tự (giảm 29%).
+  - Số byte trên đĩa Kafka mỗi bản tin: trước 438,5 – sau 140,1 (giảm 68%, nhỏ hơn 3,1 lần).
+  - Dung lượng Kafka tăng mỗi giây: trước 3.172 byte – sau 1.014 byte.
+  - Ước tính dung lượng Kafka phải giữ trong 24 giờ: trước khoảng 274 MB – sau khoảng 88 MB.
+
+8.3.4. Đọc hiểu số liệu
+
+Điểm thú vị nhất: trước tối ưu, số byte trên đĩa (438) còn LỚN HƠN cả kích thước JSON (359). Lý do là mỗi bản ghi Kafka mang thêm phần đầu (thông tin lô, offset, thời điểm, khóa service...). Khi mỗi lô chỉ có 1–2 bản tin, phần đầu này gần như được tính trọn cho từng bản tin, làm "phình" thêm khoảng 80 byte.
+Sau tối ưu, tình hình đảo ngược: số byte trên đĩa (140) nhỏ hơn nhiều so với JSON (255), vì mỗi lô có khoảng 7 bản tin (phần đầu được chia đều) và lz4 nén cả lô (các dòng log có cấu trúc rất giống nhau nên nén tốt).
+Giới hạn của phép đo: ba thay đổi được bật cùng lúc nên không tách riêng được đóng góp của từng thay đổi. Ước tính: việc bỏ trường thừa đóng góp phần giảm 29% kích thước JSON, phần còn lại đến từ gom lô và nén.
+
+
+8.4. Tối ưu chính sách lưu trữ (Retention)
+
+Điểm neo: mục 4.2.7 (retention của Kafka) và mục 5.2.5 (TTL của ClickHouse) đã giải thích hai cơ chế "tự dọn dữ liệu cũ". Mục này áp dụng chúng vào project.
+
+8.4.1. Kafka: giới hạn theo thời gian VÀ theo dung lượng
+
+  - retention.ms = 86400000 (24 giờ) – đã có từ mốc 4.
+  - retention.bytes = 536870912 (512 MB cho MỖI partition, 3 partition khoảng 1,5 GB) – thêm ở mốc 5.
+
+Vì sao cần thêm giới hạn dung lượng?
+Giả sử ClickHouse chết suốt 20 giờ trong khi log sinh ra rất nhiều. Kafka vẫn giữ đủ 24 giờ theo cấu hình thời gian, và ổ đĩa có thể đầy trước khi đủ 24 giờ. Khi đĩa đầy, chính Kafka sẽ chết, kéo theo cả pipeline. Giới hạn dung lượng đóng vai trò như "cầu chì": vượt mức thì Kafka xóa phần dữ liệu cũ nhất, dù chưa đủ 24 giờ, để bảo vệ ổ đĩa. Đây là đánh đổi có chủ đích: chấp nhận mất phần log cũ nhất còn hơn để cả hệ thống ngừng hoạt động.
+
+Chi tiết dễ bị bỏ sót – segment.bytes:
+Như mục 4.2.7 đã nêu, Kafka không xóa lẻ từng bản tin mà xóa NGUYÊN một tệp đoạn (segment) đã đóng, và không bao giờ xóa segment đang ghi. Mặc định mỗi segment lớn tới 1 GB — lớn hơn cả giới hạn 512 MB vừa đặt, khiến giới hạn gần như không có tác dụng. Vì vậy project đặt thêm segment.bytes = 67108864 (64 MB): segment nhỏ thì Kafka dọn được theo từng phần nhỏ và giới hạn dung lượng mới có hiệu lực thật.
+
+Cách áp dụng: container kafka-init chạy thêm lệnh kafka-configs.sh với tùy chọn --alter (thay vì --create) để áp dụng được cho topic đã tồn tại, và chạy lại nhiều lần không lỗi.
+
+Kiểm chứng (lệnh kafka-configs.sh --describe):
+      retention.bytes=536870912 ... DEFAULT_CONFIG:log.retention.bytes=-1
+      retention.ms=86400000
+      segment.bytes=67108864 ... DEFAULT_CONFIG:log.segment.bytes=1073741824
+Kết quả cho thấy luôn giá trị mặc định của Kafka: log.retention.bytes = -1 (không giới hạn dung lượng) và log.segment.bytes = 1 GB — đúng hai lý do khiến project phải cấu hình. DYNAMIC_TOPIC_CONFIG là cấu hình riêng của topic, ghi đè giá trị mặc định của Broker.
+
+8.4.2. ClickHouse: TTL 7 ngày
+
+Trước mốc 5, bảng logs.logs (phiên bản 1) giữ log mãi mãi, ổ đĩa sẽ đầy dần theo thời gian. Bảng phiên bản 2 (mục 8.5) khai báo:
+      PARTITION BY toDate(ts)
+      TTL toDateTime(ts) + INTERVAL 7 DAY
+      SETTINGS ttl_only_drop_parts = 1
+Ba dòng phối hợp với nhau: mỗi ngày một phân vùng; dữ liệu quá 7 ngày hết hạn; và ClickHouse chỉ xóa nguyên Part khi mọi dòng trong đó đã hết hạn (nhờ chia phân vùng theo ngày nên mỗi Part chỉ chứa dữ liệu của một ngày, có thể xóa gọn). Như mục 5.2.5 đã lưu ý, việc dọn diễn ra theo lịch gộp dữ liệu chạy nền nên có thể chậm vài giờ so với đúng mốc 7 ngày — đó là hành vi bình thường.
+Bảng tổng hợp theo phút (mục 8.5) giữ lâu hơn: 30 ngày, vì dữ liệu tổng hợp rất nhỏ.
+
+
+8.5. Tối ưu hiệu năng truy vấn ClickHouse
+
+Điểm neo: người đã dùng MySQL đều biết tạo INDEX trên cột hay lọc thì truy vấn nhanh hơn, vì cơ sở dữ liệu không phải đọc cả bảng. Với ClickHouse, ý tưởng tương tự nhưng gói gọn trong một câu: "nhanh nghĩa là đọc ít". Máy tính chậm nhất ở khâu đọc dữ liệu từ đĩa, nên mọi kỹ thuật dưới đây đều nhằm giảm lượng dữ liệu phải đọc mà vẫn ra đúng kết quả.
+
+8.5.1. Phương pháp đo (Benchmark)
+
+Tại sao không đo thẳng trên dữ liệu thật?
+Pipeline demo chỉ sinh khoảng 7 log mỗi giây, tức vài trăm nghìn dòng — quá ít, bảng nào cũng nhanh như nhau. Giống như thi chạy 5 mét thì xe đạp và xe máy về đích gần như cùng lúc.
+
+Cách làm:
+  - Tạo một cơ sở dữ liệu riêng tên bench để không ảnh hưởng tới bảng logs.logs đang chạy.
+  - Tạo hai bảng: bench.logs_v1 (giống hệt bảng phiên bản 1) và bench.logs_v2 (đã tối ưu), cùng một bảng tổng hợp theo phút kèm Materialized View.
+  - Sinh 1 triệu dòng log giả bằng hàm numbers() của ClickHouse, trải đều khoảng 3,5 ngày (ban đầu dự kiến 10 triệu dòng, khoảng 1 GB chưa nén, nhưng giảm còn 1 triệu dòng, khoảng 100 MB, vì lo ngại dung lượng ổ đĩa), rồi chép y hệt sang bảng v2. Hai bảng có cùng dữ liệu nên so sánh công bằng.
+  - Chạy cùng 5 câu truy vấn mô phỏng đúng dashboard và cảnh báo của project trên cả hai bảng. Mỗi truy vấn được gắn nhãn bằng SETTINGS log_comment để tra cứu kết quả trong system.query_log.
+  - Đo dung lượng bằng system.parts và system.columns, kiểm tra việc dùng chỉ mục bằng EXPLAIN indexes = 1.
+  - Xóa cơ sở dữ liệu bench sau khi đo xong.
+
+Giới hạn của phương pháp: dữ liệu giả phân bố rất đều, khác dữ liệu thật; mỗi truy vấn mới chạy một lần và thời gian chỉ ở mức vài mili giây, nên chỉ dùng số dòng/byte đã đọc để kết luận.
+
+8.5.2. Thiết kế bảng phiên bản 2 và lý do
+
+Mỗi thay đổi gắn với một hình ảnh đời thường và một mục kiến thức ở Chương 5:
+  - ORDER BY (service, level, ts) thay cho ORDER BY ts: giống thư viện xếp sách theo thể loại, trong mỗi thể loại lại xếp theo năm; muốn tìm sách tin học thì đi thẳng tới kệ tin học (mục 5.2.2).
+  - PARTITION BY toDate(ts): mỗi ngày một thùng hồ sơ riêng; xem hôm nay thì không mở thùng các ngày trước, dọn dữ liệu cũ thì vứt nguyên thùng (mục 5.2.3).
+  - LowCardinality(String) cho service, level, host, method: viết tắt bằng mã số thay vì viết lại cả chữ hàng triệu lần (mục 5.2.4).
+  - CODEC(Delta, ZSTD(1)) cho ts và CODEC(ZSTD(3)) cho message: nén chặt hơn mức mặc định (mục 5.2.4).
+  - Skip Index tokenbf_v1 trên message: giống mục lục từ khóa ở cuối sách (mục 5.2.8).
+  - Bảng tổng hợp logs_per_minute (SummingMergeTree) cùng Materialized View: giống sổ tổng kết cuối ngày của cửa hàng — thay vì đếm lại từng hóa đơn, chỉ cần đọc dòng "hôm nay bán 120 đơn" (mục 5.2.7).
+  - TTL 7 ngày kèm ttl_only_drop_parts = 1 (mục 8.4.2).
+
+8.5.3. Kết quả 1 – Dung lượng lưu trữ: phiên bản 2 thắng rõ
+
+  - logs_v1: 1.000.000 dòng, 22,36 MiB sau nén (78,67 MiB chưa nén), tỷ lệ nén 3,52.
+  - logs_v2: 1.000.000 dòng, 12,20 MiB sau nén (51,03 MiB chưa nén), tỷ lệ nén 4,18. Giảm 45%.
+  - logs_per_minute (bảng tổng hợp): chỉ 71.766 dòng, 0,27 MiB.
+
+Chi tiết những cột thay đổi nhiều nhất:
+  - Cột ts: 4,78 MiB xuống 0,47 MiB (nhỏ hơn 10 lần). Codec Delta lưu hiệu số giữa hai mốc thời gian liên tiếp; vì thời gian tăng đều nên hiệu số là những con số rất nhỏ, lặp lại nhiều, nén cực tốt.
+  - Cột level: 962 KiB xuống 4,6 KiB (nhỏ hơn 208 lần). Hai hiệu ứng cộng dồn: LowCardinality chỉ lưu mã số, và vì dữ liệu được sắp theo level nên hàng trăm nghìn giá trị giống nhau nằm liền nhau.
+  - Cột message: 11,69 MiB xuống 6,44 MiB (giảm 45%) nhờ ZSTD(3) nén mạnh hơn LZ4 mặc định.
+  - Cột status: 397 KiB xuống 193 KiB dù không đổi kiểu dữ liệu — vì dữ liệu được sắp theo service nên các mã giống nhau nằm gần nhau hơn.
+
+8.5.4. Kết quả 2 – Chỉ mục chính: phiên bản 2 thắng rõ nhất
+
+Cùng một câu truy vấn "đếm số log ERROR của app-payment", lệnh EXPLAIN indexes = 1 cho thấy:
+  - Bảng v1 (ORDER BY ts): Condition: true, Granules: 123/123 — chỉ mục không giúp được gì, phải đọc toàn bộ.
+  - Bảng v2 (ORDER BY service, level, ts): Condition: and((level in ['ERROR'...]), (service in ['app-payment'...])), Granules: 5/125 — chỉ mục khoanh vùng chính xác, bỏ qua 96% dữ liệu.
+Đây là minh chứng trực quan nhất cho cơ chế chỉ mục chính dạng thưa ở mục 5.2.2.
+
+8.5.5. Kết quả 3 – Năm truy vấn: thắng hay thua tùy loại truy vấn
+
+  - Q1 (số log theo service trong 1 giờ, chỉ lọc thời gian): v1 đọc 17 nghìn dòng; v2 đọc 66 nghìn dòng (gấp khoảng 4 lần); cùng câu hỏi đó trên bảng tổng hợp chỉ đọc 7,7 nghìn dòng (ít hơn cả v1).
+  - Q2 (tỷ lệ 5xx của nginx trong 1 phút): v1 đọc 576 dòng; v2 đọc 17 nghìn dòng.
+  - Q3 (số log theo mức trong 24 giờ, chỉ lọc thời gian): v1 đọc 295 nghìn dòng (5,93 MiB); v2 đọc 354 nghìn dòng nhưng chỉ 3,04 MiB (ít hơn 49% về byte).
+  - Q4 (100 log ERROR mới nhất của app-payment trong 24 giờ): hai bảng đọc gần bằng nhau (17 nghìn và 16 nghìn dòng), nhưng v2 đọc ít hơn 53% về byte.
+  - Q5 (tìm từ khóa "timeout" trong 3 ngày): v1 đọc 869 nghìn dòng; v2 đọc 930 nghìn dòng — Skip Index không có tác dụng.
+
+8.5.6. Giải thích: vì sao phiên bản 2 không thắng mọi truy vấn
+
+Đây là phần quan trọng nhất của mục tối ưu, vì nó cho thấy tối ưu không có nghĩa là "cái gì cũng nhanh hơn", mà là chọn đánh đổi phù hợp:
+  1. Q1, Q2 – cái giá của khóa sắp xếp mới. Với v1 (ORDER BY ts), "1 giờ gần nhất" nằm liền thành một khúc ở cuối bảng nên đọc rất ít. Với v2, khoảng thời gian đó bị chia vào nhiều nhóm (mỗi tổ hợp service và level là một nhóm); mỗi nhóm phải đọc ít nhất một Granule (8.192 dòng) dù chỉ cần vài chục dòng. Kết quả này đã được dự đoán trước khi chạy đo.
+  2. Cách bù đánh đổi: các biểu đồ tổng quan theo thời gian chuyển sang đọc bảng tổng hợp (Q1 trên bảng tổng hợp đọc ít hơn cả v1). Vì vậy panel 1, 2, 3 của dashboard đã được chuyển sang đọc logs.logs_per_minute (dùng sum() vì SummingMergeTree chỉ cộng dồn khi gộp nền, xem mục 5.2.7); panel 4 cần chi tiết từng dòng nên vẫn đọc bảng log gốc.
+  3. Q4 – bẫy đo lường "LIMIT che chỉ mục". Câu truy vấn có ORDER BY ts DESC LIMIT 100, nên ClickHouse đọc bảng v1 ngược từ cuối và dừng ngay khi đủ 100 dòng khớp, khiến v1 cũng chỉ đọc 17 nghìn dòng. Bài học: muốn đo đúng tác dụng chỉ mục phải dùng truy vấn không có LIMIT, như lệnh count() trong EXPLAIN ở mục 8.5.4.
+  4. Q5 – Skip Index vô dụng với từ phổ biến. Từ "timeout" xuất hiện trong khoảng 1/7 số dòng, nghĩa là khối dữ liệu nào cũng có, bộ lọc không loại được khối nào. Đúng như tài liệu chính thức cảnh báo (mục 5.2.8): Skip Index chỉ có lợi khi giá trị cần tìm hiếm, ví dụ tìm một mã trace_id cụ thể.
+  5. Byte đọc luôn ít hơn ở v2: kể cả khi phải đọc nhiều dòng hơn, dữ liệu v2 nhỏ gọn hơn nên lượng byte thật phải đọc từ đĩa vẫn ít hơn (Q3, Q4).
+
+Kết luận chọn phiên bản 2:
+  - Dung lượng giảm 45%.
+  - Truy vấn lọc theo service/level (điều tra sự cố, cảnh báo theo từng dịch vụ) bỏ qua 96% dữ liệu.
+  - Biểu đồ tổng quan dùng bảng tổng hợp, đọc ít hơn cả v1.
+  - Có retention TTL 7 ngày (v1 không có).
+  - Chấp nhận: truy vấn chỉ lọc thời gian trên log gốc đọc nhiều hơn (đã bù bằng bảng tổng hợp; dữ liệu 7 ngày của project nhỏ); Skip Index chỉ hữu ích khi tìm giá trị hiếm.
+
+8.5.7. Chuyển bảng thật sang phiên bản 2 an toàn
+
+Tình huống đặt ra:
+Bảng logs.logs đang nhận log liên tục. Làm sao đổi sang cấu trúc mới mà không mất dòng nào, không ghi trùng dòng nào và không phải sửa cấu hình Vector, Grafana hay cảnh báo?
+
+Cách làm (script scripts/migrate-v2.ps1, SQL ở clickhouse/migrate/01-chuyen-sang-v2.sql):
+  1. Kiểm tra trạng thái: nếu bảng đã là v2 hoặc còn bảng dở dang từ lần chạy trước thì dừng, không làm gì.
+  2. Tạm dừng vector-aggregator. Điểm neo: mục 4.4.2 đã chứng minh khi Aggregator không ghi được, log mới nằm an toàn trong Kafka. Nhờ vậy trong lúc chuyển bảng không có ai ghi vào ClickHouse, và cũng không có log nào bị mất.
+  3. Tạo bảng logs.logs_v2 theo thiết kế mới, chép toàn bộ dữ liệu cũ sang.
+  4. Đổi tên nguyên tử bằng lệnh EXCHANGE TABLES logs.logs AND logs.logs_v2: hai bảng hoán đổi tên cho nhau trong một thao tác duy nhất, không có khoảnh khắc nào thiếu bảng logs.logs. Vì tên bảng vẫn là logs.logs nên Vector, Grafana và cảnh báo không phải sửa gì. Bảng cũ được đổi tên thành logs.logs_v1_old để quay lui khi cần.
+  5. Tạo bảng tổng hợp và Materialized View trên bảng mới, sau đó nạp bù (backfill) dữ liệu lịch sử. Lý do phải nạp bù: như mục 5.2.7 đã nêu, Materialized View chỉ xử lý dữ liệu chèn vào SAU khi nó được tạo. Vì lúc này chưa có ai ghi vào bảng nên việc nạp bù không trùng, không sót.
+  6. Luôn bật lại vector-aggregator (kể cả khi SQL lỗi), sau đó kiểm tra khóa sắp xếp và số dòng.
+
+Kết quả thực tế (2026-12-04): chép đủ 207.249 dòng (bảng cũ 207.249 = bảng mới 207.249); bảng logs.logs có ORDER BY service, level, ts và PARTITION BY toDate(ts); bảng tổng hợp nạp bù khớp 207.249 dòng; sau khi bật lại Aggregator, log mới tiếp tục vào bảng v2 với lưu lượng bình thường và dashboard hiển thị theo thời gian thực.
+Quay lui: script migrate-v2.ps1 -Rollback chép các dòng ghi vào bảng mới sau thời điểm chuyển ngược về bảng cũ rồi đổi tên lại (chỉ dùng được khi chưa xóa logs.logs_v1_old).
+Lần dựng hệ thống mới từ đầu: file clickhouse/init/01-schema.sql đã được đổi sang phiên bản 2 nên tạo thẳng bảng tối ưu, không cần chạy script chuyển đổi.
+
+
+8.6. Tinh chỉnh cảnh báo (Alerts tuned)
+
+Điểm neo: mục 6.2.5 đã giải thích vòng đời Normal → Pending → Firing → Resolved, và ở mốc 4 project đã có 3 luật cảnh báo chạy thật gửi về Telegram. Mục này trả lời câu hỏi: các con số trong 3 luật đó (15%, 30 lỗi/phút, 1 phút...) có hợp lý không, và dựa vào đâu?
+
+8.6.1. Ba "đồng hồ" trong một luật cảnh báo
+
+Một luật cảnh báo có ba khoảng thời gian khác nhau, rất dễ nhầm lẫn:
+  - Cửa sổ dữ liệu (nằm trong câu SQL, ví dụ ts > now() - INTERVAL 1 MINUTE): mỗi lần kiểm tra, xét dữ liệu trong bao lâu vừa qua.
+  - Chu kỳ kiểm tra (interval của nhóm luật, ví dụ 1m): bao lâu Grafana hỏi một lần.
+  - Thời gian chờ xác nhận (for, ví dụ 2m): vượt ngưỡng liên tục bao lâu mới gửi cảnh báo.
+
+Ví dụ dòng thời gian với luật tỷ lệ 5xx (hỏi mỗi phút, for 1 phút):
+      10:00  hỏi → 6%   → Normal
+      10:01  hỏi → 40%  → Pending (vượt ngưỡng nhưng chưa báo, chờ xem có kéo dài không)
+      10:02  hỏi → 38%  → đã đủ 1 phút → Firing → gửi Telegram
+      10:03  hỏi → 35%  → vẫn Firing (không gửi lặp liên tục)
+      10:04  hỏi → 5%   → Normal → gửi Telegram "Resolved"
+
+Cái giá của việc chọn ngưỡng:
+  - Ngưỡng thấp hoặc for ngắn: bắt sự cố sớm, nhưng dễ báo nhầm (false positive). Báo nhầm nhiều khiến người trực chán và bắt đầu lờ đi tin nhắn (alert fatigue – mệt mỏi vì cảnh báo).
+  - Ngưỡng cao hoặc for dài: ít báo nhầm, nhưng báo muộn hoặc bỏ sót sự cố ngắn (false negative).
+"Tinh chỉnh" nghĩa là chọn điểm cân bằng VÀ giải thích được vì sao chọn con số đó.
+
+8.6.2. Đo mức nền (Baseline) trước khi đặt ngưỡng
+
+Thay vì đoán, project chạy file clickhouse/alert/01-do-muc-nen.sql để đo các chỉ số trong lúc hệ thống hoạt động bình thường (34 phút dữ liệu, ngày 2026-12-04). Khái niệm phân vị 99 (p99) được dùng nhiều ở đây: xếp các giá trị từ thấp đến cao, p99 là mức mà 99% giá trị nằm dưới — giống câu "99% học sinh đạt dưới 9 điểm".
+
+Kết quả và kết luận rút ra:
+  - Tỷ lệ 5xx của nginx mỗi phút: trung vị 5,13%, p99 5,15%, cao nhất 5,15%. Rất ổn định vì traffic-gen cố định gọi /error 1 lần trên 20 request. Ngưỡng 15% an toàn (gấp 3 lần mức nền). Tuy nhiên phát hiện một lỗ hổng: có phút chỉ có 59 request (lúc hệ thống mới khởi động). Khi số request quá ít, chỉ cần 1 lỗi trên 2 request là tỷ lệ đã thành 50% — gây báo nhầm.
+  - Số log ERROR mỗi phút: app-order từ 5 đến 10, app-payment từ 12 đến 20. Ngưỡng cũ 30 lỗi/phút dùng chung cho cả hai là không công bằng: app-payment chỉ cách ngưỡng 1,5 lần trong khi app-order cách 3 lần. Ngoài ra con số tuyệt đối phụ thuộc lưu lượng: lưu lượng tăng gấp đôi thì số lỗi cũng tăng gấp đôi dù tỷ lệ lỗi không đổi.
+  - Độ trễ p95 mỗi phút: nginx luôn bằng 0 ms (nginx demo trả lời ngay lập tức); app-order và app-payment dao động 150–1.550 ms, nhưng độ trễ cao chỉ xuất hiện ở các log ERROR (do cách ứng dụng demo sinh dữ liệu).
+  - Tổng số log mỗi phút: thấp nhất 346, trung vị 434.
+  - Độ tươi dữ liệu (log mới nhất cách hiện tại bao lâu): 4 giây.
+Giới hạn: mẫu đo chỉ 34 phút và dữ liệu giả lập rất đều, nên mức nền "đẹp" hơn thực tế. Hệ thống thật cần đo ít nhất vài ngày, gồm cả giờ cao điểm.
+
+8.6.3. Bộ cảnh báo sau tinh chỉnh
+
+Bộ luật mới gồm 6 luật = 3 loại cảnh báo nhân 2 mức độ, lưu tại grafana/provisioning/alerting/alert-rules.yaml (bản mốc 4 lưu ở docs/_archive/moc5-truoc-toi-uu/):
+
+  1. Tỷ lệ 5xx của nginx (chỉ tính khi có từ 20 request/phút trở lên):
+     - warning: lớn hơn 15% trong 2 phút.
+     - critical: lớn hơn 50% trong 1 phút.
+     Lý do: mức nền 5,15%; điều kiện "đủ 20 request" chống báo nhầm khi lưu lượng quá ít.
+  2. Tỷ lệ log ERROR của từng ứng dụng (tính theo phần trăm, cửa sổ 2 phút, tách theo service):
+     - warning: lớn hơn 25% trong 2 phút.
+     - critical: lớn hơn 40% trong 1 phút.
+     Lý do: tỷ lệ phần trăm không phụ thuộc lưu lượng và công bằng giữa các ứng dụng có mức nền khác nhau (app-order khoảng 4–8%, app-payment khoảng 10–17%); cửa sổ 2 phút (khoảng 240 log) giúp con số bớt dao động.
+  3. Độ tươi dữ liệu theo từng service (thay cho luật "Không có log" cũ):
+     - warning: log mới nhất cũ hơn 60 giây, kéo dài 1 phút.
+     - critical: cũ hơn 300 giây, kéo dài 1 phút.
+     Lý do: xem mục 8.6.4.
+
+Hai mức độ được gắn bằng nhãn severity (warning – cần xem trong giờ làm việc; critical – xử lý ngay), giống đèn vàng và đèn đỏ trên bảng đồng hồ xe máy. Nhãn này cũng là căn cứ để Notification Policy định tuyến thông báo về sau (mục 6.2.6).
+
+Quyết định KHÔNG thêm cảnh báo độ trễ p95: với nginx, độ trễ luôn bằng 0 nên cảnh báo vô nghĩa; với ứng dụng, độ trễ cao chỉ xảy ra khi có log ERROR nên cảnh báo độ trễ sẽ trùng với cảnh báo ERROR. Một cảnh báo tốt phải "hành động được" và không trùng lặp.
+
+8.6.4. Từ "Không có log" sang "Dữ liệu có còn tươi không?"
+
+Luật cũ đếm số log trong 2 phút và chỉ báo khi pipeline chết hẳn (đếm được 0). Nhưng điểm neo ở mục 4.4.2 cho thấy có những lúc pipeline chưa chết mà log đến chậm (LAG tăng); luật cũ sẽ không bắt được nếu vẫn còn lác đác vài dòng đến muộn.
+Luật mới hỏi: "dòng log mới nhất của mỗi service cách hiện tại bao nhiêu giây?"
+      SELECT service, dateDiff('second', max(ts), now()) AS value
+      FROM logs.logs
+      WHERE ts > now() - INTERVAL 1 DAY
+      GROUP BY service
+Bình thường con số này khoảng 4 giây; khi bất kỳ khâu nào chậm hoặc chết (dịch vụ ngừng ghi log, Vector, Kafka, Aggregator hay ClickHouse), con số tăng dần lên 30, 60, 120 giây... Hình ảnh đời thường: không chỉ hỏi "hôm nay có báo không" mà hỏi "báo hôm nay hay báo tuần trước?". Vì đo ở cuối đường ống và tách theo từng service, một luật này bắt được cả trường hợp chậm lẫn chết, cả một dịch vụ lẫn toàn bộ pipeline.
+
+8.6.5. Nguyên tắc "một sự cố – một cảnh báo"
+
+Khi ClickHouse chết, mọi câu truy vấn của cả 6 luật đều lỗi. Nếu luật nào cũng báo lỗi, người trực sẽ nhận 6 tin nhắn cho cùng một sự cố. Project xử lý bằng cách:
+  - Chỉ luật độ tươi mức critical đặt No data và Error là Alerting (khi không truy vấn được thì báo động).
+  - Các luật còn lại đặt No data và Error là OK, vì sự cố đó đã có luật độ tươi lo.
+Kết quả: ClickHouse chết chỉ sinh đúng một cảnh báo critical.
+
+8.6.6. Kiểm thử
+
+Các kịch bản gây sự cố có chủ đích (chi tiết lệnh ở docs/08-moc5-toi-uu.md mục D.5):
+  - Bắn lỗi 500 với cường độ thấp (1 request/giây, khoảng 27% lỗi): chỉ được nhận cảnh báo 5xx mức warning.
+  - Bắn lỗi 500 với cường độ cao (5 request/giây, khoảng 60% lỗi): nhận cảnh báo 5xx mức critical.
+  - Tăng tỷ lệ lỗi của app-order lên 30%: nhận cảnh báo ERROR mức warning, nhãn service = app-order.
+  - Dừng container app-order: nhận cảnh báo độ tươi cho riêng service app-order.
+  - Dừng ClickHouse: chỉ nhận đúng một cảnh báo độ tươi mức critical.
+Kết quả: các kịch bản hoạt động đúng như thiết kế (xác nhận ngày 2026-12-04).
+
+8.6.7. Kiến thức mới: luật cảnh báo nạp từ file bị khóa kể cả với tài khoản Admin
+
+Sau khi nạp file alert-rules.yaml, giao diện Grafana không cho sửa luật và hiển thị thông báo yêu cầu liên hệ quản trị viên — dù đang đăng nhập bằng tài khoản Admin. Đây là cơ chế có chủ đích, không phải lỗi phân quyền:
+  - Grafana đánh dấu tài nguyên nạp từ file là "provisioned": nguồn sự thật duy nhất (single source of truth) là file trong Git chứ không phải giao diện.
+  - Nếu cho sửa trên giao diện, lần khởi động sau Grafana lại nạp file và ghi đè mất phần đã sửa, khiến cấu hình thật và cấu hình trong Git lệch nhau (configuration drift). Vì vậy Grafana khóa với mọi tài khoản.
+  - Cách sửa đúng: sửa file, khởi động lại Grafana (docker compose restart grafana), rồi commit lên Git. Đây chính là tinh thần Infrastructure as Code (quản lý hạ tầng bằng mã nguồn).
+  - So sánh: dashboard của project vẫn sửa được trên giao diện vì file provisioning dashboard đặt allowUiUpdates: true; tuy vậy sau khi sửa vẫn phải xuất lại JSON vào Git, nếu không cũng sẽ bị file ghi đè.
+
+Việc còn để ngỏ: điểm nhận thông báo (contact point) Telegram hiện vẫn được tạo bằng tay trên giao diện; nếu xóa toàn bộ volume thì cần tạo lại. Hướng hoàn thiện là khai báo bằng file, với bot token lấy từ biến môi trường trong file .env (giống cách project đang xử lý mật khẩu ClickHouse) để token không bị đưa lên Git.
+
+
+8.7. Tổng kết mốc 5
+
+  - Buffering: bật xác nhận đầu-cuối ở Aggregator (kiểm chứng: LAG tăng tới 189/307 khi ClickHouse chết, về 1–2 khi khôi phục); bộ đệm trên đĩa ở Agent; số byte mỗi bản tin trên Kafka giảm 68%.
+  - Retention: Kafka giữ 24 giờ và tối đa 512 MB mỗi partition (kèm segment 64 MB); ClickHouse TTL 7 ngày, bảng tổng hợp 30 ngày.
+  - Query performance: dung lượng giảm 45%; truy vấn lọc theo service/level bỏ qua 96% dữ liệu; biểu đồ tổng quan đọc bảng tổng hợp; hiểu rõ và đã bù đánh đổi của khóa sắp xếp mới.
+  - Alerts tuned: ngưỡng đặt theo mức nền đo thực tế; 2 mức độ; luật độ tươi thay luật đếm log; nguyên tắc một sự cố một cảnh báo; đã kiểm thử.
+
+
+CHƯƠNG 9. NHẬT KÝ SỰ CỐ, XỬ LÝ LỖI VÀ RUNBOOK KHẮC PHỤC
+
+Vì sao cần một chương riêng cho sự cố?
+Điểm neo: trong đời thường, một bác sĩ giỏi không chỉ biết chữa bệnh mà còn ghi bệnh án cẩn thận, để lần sau gặp ca tương tự thì xử lý nhanh hơn, và để bác sĩ khác tiếp nhận cũng hiểu ngay. Người vận hành hệ thống cũng vậy. Mọi lỗi gặp phải trong project đều được ghi theo cùng một mẫu: Hiện tượng (thông báo lỗi nguyên văn) → Cách điều tra (đã chạy lệnh gì) → Nguyên nhân → Cách sửa → Kiểm chứng (chạy lại lệnh gì, kết quả ra sao) → Bài học. Mục "Kiểm chứng" là phần quan trọng nhất: sửa xong mà không chứng minh được là đã hết lỗi thì chưa thể coi là đã xử lý.
+Bản ghi chi tiết đầy đủ nằm ở file docs/loi-va-cach-xu-ly.md trong kho mã nguồn.
+
 
 9.1. Bảng tổng hợp các sự cố thực tế đã gặp
-- Tổng hợp đầy đủ 4 lỗi đã xảy ra và xử lý thành công trong quá trình triển khai (từ Lỗi #1 đến Lỗi #4).
 
-9.2. Phân tích chi tiết từng sự cố (Hiện tượng → Điều tra → Nguyên nhân → Cách sửa → Kiểm chứng → Bài học)
-- Lỗi #1: Lỗi tải Docker image (EOF từ CDN Docker Hub) và lỗ hổng kiểm tra mã thoát trong script switch-mode.ps1.
-- Lỗi #2: Vector báo thiếu biến môi trường do cơ chế thay biến áp dụng cả trên dòng chú thích (comment).
-- Lỗi #3: Panel trên Grafana báo lỗi Data is missing a number field do chọn sai kiểu hiển thị (phân biệt lỗi dữ liệu và lỗi hiển thị).
-- Lỗi #4: Rủi ro mất log do Vector Aggregator commit offset Kafka trước khi ghi thành công vào ClickHouse (phát hiện nhờ phép thử tắt ClickHouse và kiểm chứng bằng số liệu LAG).
+  - Lỗi #1 (2026-11-27): Tải Docker image thất bại với lỗi EOF từ CDN của Docker Hub; script đổi chế độ báo "Xong" dù thất bại. Loại: Mạng và Script. Trạng thái: đã sửa.
+  - Lỗi #2 (2026-11-30): Vector báo thiếu biến môi trường có tên "...". Loại: Cấu hình. Trạng thái: đã sửa.
+  - Lỗi #3 (2026-11-30): Panel Grafana báo "Data is missing a number field". Loại: Cấu hình hiển thị. Trạng thái: đã sửa.
+  - Lỗi #4 (2026-12-01): Rủi ro mất log do Vector Aggregator xác nhận offset Kafka trước khi ghi được vào ClickHouse. Loại: Thiết kế độ bền dữ liệu. Trạng thái: đã sửa và kiểm chứng bằng số liệu.
+
+
+9.2. Phân tích chi tiết từng sự cố
+
+9.2.1. Lỗi #1 – Tải Docker image thất bại (EOF) và script báo thành công sai
+
+Hiện tượng:
+Lần chạy đầu tiên, lệnh chuyển sang chế độ kafka bắt Docker tải cùng lúc 8 image và dừng giữa chừng với thông báo:
+      ! Image apache/kafka:3.9.0   Interrupted
+      failed to copy: httpReadSeeker: failed open: failed to do request:
+      Get "https://production.cloudfront.docker.com/registry-v2/.../data?...": EOF
+Chạy lại lần hai vẫn lỗi y hệt. Đáng chú ý hơn, script switch-mode.ps1 vẫn in dòng "Xong" ở cuối như thể mọi thứ đã thành công.
+
+Phân tích:
+  - EOF (End Of File – hết dữ liệu) ở đây nghĩa là kết nối mạng bị đóng giữa chừng khi đang tải.
+  - Địa chỉ production.cloudfront.docker.com là CDN (mạng phân phối nội dung) – nơi Docker Hub thực sự lưu các lớp (layer) của image. Docker Hub chỉ trả về một đường dẫn tạm có chữ ký và thời hạn (các tham số Expires, Signature), rồi Docker tải dữ liệu thật từ CDN.
+  - Đây không phải lỗi cấu hình: tên và phiên bản image đều đúng (Docker đã đi tới bước tải layer).
+  - Nguyên nhân thường gặp: mạng chập chờn, tải song song quá nhiều image cùng lúc, VPN/proxy/tường lửa cắt các kết nối dài.
+  - Lỗi phụ: script không kiểm tra mã thoát (exit code) của lệnh docker compose up nên báo thành công sai.
+
+Cách sửa:
+  - Viết script scripts/pull-images.ps1: tải lần lượt TỪNG image, tự thử lại tối đa 3 lần. Các layer đã tải xong được Docker giữ lại nên lần thử sau chỉ tải tiếp phần còn thiếu.
+  - Sửa switch-mode.ps1: kiểm tra biến $LASTEXITCODE sau lệnh docker compose up; khác 0 thì báo lỗi rõ ràng và dừng.
+
+Kiểm chứng: chạy pull-images.ps1 tải đủ image, sau đó switch-mode.ps1 -Mode direct chạy thành công (2026-11-30).
+
+Bài học:
+  - Mạng: phân biệt DNS, CDN, kết nối TCP/TLS bị ngắt giữa chừng, đường dẫn có chữ ký hết hạn.
+  - Linux/Tự động hóa: script luôn phải kiểm tra mã thoát của lệnh nó gọi, và nên có cơ chế thử lại cho các thao tác qua mạng.
+
+9.2.2. Lỗi #2 – Vector báo thiếu biến môi trường tên "..."
+
+Hiện tượng:
+Lệnh kiểm tra cấu hình trước khi chạy báo:
+      Failed to load ["/etc/vector/collect.toml", "/etc/vector/out-clickhouse.toml"]
+      x Missing environment variable in config. name = "..."
+
+Cách điều tra:
+Tên biến là "..." (ba dấu chấm) – không phải tên biến thật nào. Thay vì tìm theo tên, ta tìm theo ký tự đặc biệt: tìm mọi ký tự đô-la trong các file cấu hình Vector. Kết quả chỉ ra một dòng CHÚ THÍCH trong out-clickhouse.toml có chứa chuỗi ký hiệu đô-la, ngoặc nhọn và ba dấu chấm bên trong.
+
+Nguyên nhân:
+Như mục 3.2.9 đã giải thích, Vector thay biến môi trường trên toàn bộ văn bản thô của file TRƯỚC KHI đọc cú pháp TOML, nên dòng chú thích cũng bị xử lý. Vector hiểu nhầm chuỗi trong chú thích là một biến tên "..." và báo thiếu.
+
+Cách sửa: viết lại dòng chú thích, không dùng ký hiệu đó, kèm lời cảnh báo ngay tại chỗ cho người sau.
+
+Kiểm chứng: chạy lại lệnh validate thành công, Vector chạy và dữ liệu lên Grafana.
+
+Bài học:
+  - Lệnh kiểm tra cấu hình trước khi chạy thật (validate) giúp bắt lỗi sớm và rẻ.
+  - Cơ chế thay biến môi trường giống shell Linux nhưng mỗi công cụ có luật riêng (Vector xử lý cả chú thích; Docker Compose dùng hai dấu đô-la liền nhau để viết một ký tự đô-la thật).
+  - Gặp thông báo lỗi lạ, hãy tìm theo ký tự đặc biệt thay vì theo tên.
+  - Ghi chú: sau này khi viết thêm file cấu hình Vector (out-kafka.baseline.toml), project đã suýt lặp lại đúng lỗi này với một câu lệnh PowerShell nằm trong chú thích, và đã kịp sửa trước khi chạy — cho thấy giá trị của việc ghi lại bài học.
+
+9.2.3. Lỗi #3 – Panel Grafana báo "Data is missing a number field"
+
+Hiện tượng: panel 1 và 3 (biểu đồ theo thời gian) hiển thị bình thường; panel 2 (số log theo mức) và panel 4 (log lỗi mới nhất) báo lỗi. Cùng câu truy vấn đó chạy trong Explore lại cho ra dữ liệu bình thường.
+
+Phân tích: vì truy vấn chạy đúng trong Explore, lỗi nằm ở KIỂU BIỂU ĐỒ chứ không ở dữ liệu. Panel mới tạo luôn mặc định là Time series, loại này cần một cột thời gian và một cột số. Panel 2 trả về cột chữ level và cột số logs (không có thời gian); panel 4 trả về bảng nhiều cột chữ – Time series không vẽ được.
+
+Cách sửa: panel 2 đổi sang Pie chart (Format Table, Show: All values); panel 4 đổi sang Table.
+
+Kiểm chứng: hai panel hiển thị đúng.
+
+Bài học: luôn phân biệt lỗi DỮ LIỆU (truy vấn sai) và lỗi HIỂN THỊ (chọn sai kiểu biểu đồ); chạy thử truy vấn trong Explore để khoanh vùng nhanh (mục 6.2.2).
+
+9.2.4. Lỗi #4 – Rủi ro mất log: Aggregator xác nhận offset trước khi ghi được vào ClickHouse
+
+Hiện tượng: trong phép thử tắt ClickHouse (mục 4.4.2), thay vì tăng lên, LAG vẫn rất nhỏ (4 đến 16) và CURRENT-OFFSET vẫn tăng đều. Grafana mất dữ liệu trong lúc ClickHouse tắt; sau khi bật lại một lúc, dữ liệu của khoảng thời gian đó hiện lại đầy đủ – nhìn bề ngoài tưởng như mọi thứ ổn.
+
+Phân tích: Aggregator vẫn đọc Kafka và xác nhận offset dù không ghi được vào ClickHouse. Log nằm trong bộ đệm RAM của Vector, Vector liên tục thử ghi lại; ClickHouse sống lại thì lần thử tiếp theo thành công. Như vậy log KHÔNG được giữ trong Kafka như thiết kế. Nếu Aggregator chết trong lúc đó, Kafka đã ghi nhận "đã đọc" nên sẽ không gửi lại – log mất hẳn. Nguyên nhân: Vector mặc định không bật End-to-End Acknowledgements (mục 3.2.8).
+
+Cách sửa: thêm acknowledgements.enabled = true vào Sink ClickHouse của vector/aggregator.toml.
+
+Kiểm chứng (chi tiết số liệu ở mục 4.4.2): khi tắt ClickHouse, CURRENT-OFFSET đứng yên (7.147 và 11.577), LAG tăng từ 32/53 lên 189/307; khi bật lại, LAG về 1–2.
+
+Bài học:
+  - Lý thuyết "Kafka giữ log khi ClickHouse chết" phải được kiểm chứng bằng phép thử; chỉ nhìn dashboard (dữ liệu cuối cùng vẫn đủ) sẽ không phát hiện ra rủi ro. Phải nhìn chỉ số LAG mới thấy dữ liệu thật sự nằm ở đâu.
+  - Ngữ nghĩa giao nhận phụ thuộc thời điểm xác nhận offset (mục 4.2.6): xác nhận trước khi xử lý là at-most-once (có thể mất), xác nhận sau là at-least-once (có thể trùng).
+
 
 9.3. Runbook xử lý sự cố vận hành thường gặp
-- Tình huống 1: ClickHouse ngừng hoạt động (cách nhận diện qua LAG, giữ an toàn dữ liệu và khôi phục).
-- Tình huống 2: Consumer Lag tăng cao liên tục dù ClickHouse vẫn sống.
-- Tình huống 3: Dashboard Grafana bị đứt đoạn hoặc mất log mới (phân biệt máy tạm tắt với pipeline bị gãy).
-- Tình huống 4: Lỗi kết nối Kafka từ máy host (sai advertised listeners) hoặc lỗi cluster.id khi khởi động.
-- Tình huống 5: Container bị tắt đột ngột với mã thoát 137 (thiếu RAM / OOM Killer).
+
+Runbook là "sổ tay xử lý tình huống": khi một sự cố xảy ra lúc nửa đêm, người trực không cần hiểu sâu toàn bộ hệ thống mà chỉ cần làm theo đúng các bước. Các lệnh dưới đây chạy trong PowerShell tại thư mục E:\ProjectOps.
+
+9.3.1. Tình huống 1 – Nhận cảnh báo "[CRITICAL] Pipeline log ngung hoac ClickHouse loi"
+  1. Xem trạng thái container: docker compose ps (container nào không ở trạng thái running/healthy?).
+  2. Kiểm tra ClickHouse: curl.exe http://localhost:8123/ping (phải trả về "Ok.").
+  3. Nếu ClickHouse chết: docker compose start clickhouse. Ở chế độ kafka, log trong thời gian chết vẫn nằm trong Kafka (tối đa 24 giờ và 512 MB mỗi partition) và sẽ được đọc bù tự động.
+  4. Theo dõi LAG giảm dần về gần 0:
+        docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --group vector-clickhouse
+  5. Xác nhận cảnh báo chuyển sang Resolved trên Telegram.
+
+9.3.2. Tình huống 2 – LAG tăng liên tục dù ClickHouse vẫn sống
+  1. Xem log của Aggregator: docker compose logs --tail 50 vector-aggregator (tìm lỗi ghi ClickHouse, sai mật khẩu, lỗi Too many parts).
+  2. Kiểm tra tình trạng Aggregator: curl.exe http://localhost:8687/health.
+  3. Xem lưu lượng từng khâu theo thời gian thực: docker compose exec vector-aggregator vector top.
+  4. Nếu Aggregator treo: docker compose restart vector-aggregator (an toàn vì đã bật acknowledgements – offset chưa xác nhận sẽ được đọc lại).
+
+9.3.3. Tình huống 3 – Dashboard bị đứt đoạn hoặc không có log mới
+  1. Phân biệt hai trường hợp: máy hoặc Docker vừa tắt (khoảng trống trên biểu đồ là bình thường, vì các service sinh log cũng tắt theo) hay pipeline thực sự bị gãy (cảnh báo độ tươi sẽ báo).
+  2. Kiểm tra lần lượt từ nguồn đến đích: file log có dòng mới không (docker compose exec nginx tail -n 3 /var/log/nginx-app/access.log) → Vector Agent có chạy không (curl.exe http://localhost:8686/health) → LAG Kafka → ClickHouse có dữ liệu mới không.
+  3. Câu truy vấn kiểm tra nhanh dữ liệu mới:
+        docker compose exec clickhouse clickhouse-client --user <user> --password <mật khẩu> -q "SELECT service, max(ts), count() FROM logs.logs WHERE ts > now() - INTERVAL 2 MINUTE GROUP BY service"
+
+9.3.4. Tình huống 4 – Không kết nối được Kafka từ máy Windows, hoặc Kafka không khởi động
+  1. Kết nối từ máy host phải dùng localhost:29092 (listener EXTERNAL), không dùng kafka:9092 – xem mục 4.2.10.
+  2. Kafka không khỏe mạnh: docker compose logs kafka. Nếu báo lỗi cluster.id: CLUSTER_ID phải là UUID mã hóa base64 dài 22 ký tự, và volume cũ có thể mang ID khác (xóa volume projectops_kafka_data nếu chấp nhận mất dữ liệu Kafka).
+  3. Vector Agent báo UnknownTopicOrPartition: topic chưa được tạo → docker compose logs kafka-init, chạy lại docker compose up -d kafka-init.
+
+9.3.5. Tình huống 5 – Container bị tắt đột ngột với mã thoát 137
+  1. Mã 137 = 128 + 9 (tín hiệu SIGKILL): tiến trình bị nhân Linux "giết" do vượt giới hạn RAM (OOM Killer).
+  2. Xem container nào: docker compose ps -a; xem mức dùng RAM: docker stats --no-stream.
+  3. Xử lý: tắt bớt ứng dụng trên máy, tăng giới hạn memory trong docker-compose.yml hoặc tăng RAM cấp cho WSL2.
 
 
-CHƯƠNG 10. ÁP DỤNG KIẾN THỨC MẠNG MÁY TÍNH VÀ QUẢN TRỊ LINUX [Đã có phần thực tế gặp trong project; phần nâng cao bổ sung sau]
+CHƯƠNG 10. ÁP DỤNG KIẾN THỨC MẠNG MÁY TÍNH VÀ QUẢN TRỊ LINUX
+
+Chương này phục vụ hai nhiệm vụ phụ (mỗi nhiệm vụ 25%). Nguyên tắc: không liệt kê kiến thức chung chung, mà chỉ ra kiến thức đó xuất hiện ở ĐÂU trong hệ thống đang chạy và đã giúp giải quyết vấn đề gì. Phần A là những gì đã gặp và áp dụng thực tế; phần B là kế hoạch áp dụng chuyên sâu tiếp theo.
+
 
 10.1. Kiến thức Mạng máy tính (Network & System) áp dụng trong project
-- Phần A - Các kiến thức đã vận dụng thực tế (kèm phân tích theo tầng OSI và vị trí trong project):
-  - Mạng bridge ảo Docker, địa chỉ IP nội bộ và DNS nội bộ phân giải tên service.
-  - Ánh xạ cổng (Port mapping / NAT) và sự khác nhau giữa lắng nghe trên 0.0.0.0 và 127.0.0.1.
-  - Giao thức tầng ứng dụng và tầng vận chuyển: HTTP (cổng 8123, mã trạng thái 2xx/4xx/5xx, healthcheck HTTP) so với giao thức TCP riêng (ClickHouse Native 9000, Kafka nhị phân 9092).
-  - Kiến trúc kết nối hai bước của Kafka (listeners và advertised listeners).
-  - Chẩn đoán sự cố mạng thực tế qua Lỗi #1 (DNS, CDN, HTTPS cổng 443, kết nối TCP/TLS bị ngắt EOF, signed URL).
-  - Tối ưu lưu lượng mạng thông qua cơ chế gom lô (batching).
-- Phần B - Các hạng mục áp dụng chuyên sâu [Dự kiến / Bổ sung sau]:
-  - Khảo sát sơ đồ mạng thực tế bằng công cụ mạng (subnet, gateway, /etc/resolv.conf, ss -tlnp).
-  - Bắt gói tin (tcpdump) minh họa quá trình gửi batch qua mạng.
-  - Thu hẹp bề mặt tấn công: giới hạn các cổng nội bộ về 127.0.0.1 thay vì mở 0.0.0.0.
-  - Phân đoạn mạng (Network segmentation): tách mạng ingest và storage.
-  - Tối ưu băng thông bằng nén dữ liệu và phát hiện sự cố mạng bằng cảnh báo độ trễ.
+
+Phần A – Kiến thức đã vận dụng thực tế (xếp theo tầng mô hình OSI):
+  - Tầng 3 (Mạng) – Mạng bridge ảo và địa chỉ IP nội bộ: mọi container nằm trong mạng projectops_default với dải IP riêng; ví dụ kết quả lệnh kafka-consumer-groups.sh cho thấy Vector Aggregator kết nối từ địa chỉ 172.18.0.9 (mục 4.4.2).
+  - Tầng 7 (Ứng dụng) – DNS nội bộ: Docker phân giải tên dịch vụ thành IP, nhờ vậy cấu hình chỉ cần ghi clickhouse:8123 hay kafka:9092 thay vì địa chỉ IP có thể thay đổi mỗi lần khởi động (mục 2.1).
+  - Tầng 4 (Giao vận) – Ánh xạ cổng (port mapping, một dạng NAT): 8080:80 đưa cổng 8080 của máy thật vào cổng 80 của Nginx; chỉ những cổng được ánh xạ mới truy cập được từ Windows.
+  - Địa chỉ lắng nghe 0.0.0.0 và 127.0.0.1: API của Vector phải lắng nghe trên 0.0.0.0 (mọi giao diện mạng) thì máy host mới truy cập được; lắng nghe 127.0.0.1 thì chỉ chính container đó truy cập được. Hệ quả ngược lại cũng được nhận ra: các cổng được ánh xạ dạng 0.0.0.0 có thể bị máy khác cùng mạng LAN truy cập (xem hạn chế ở mục 11.2).
+  - Tầng 7 – Giao thức HTTP và mã trạng thái: Nginx demo trả các mã 200/403/404/500; Vector suy ra mức độ log từ mã HTTP; cảnh báo tính tỷ lệ lỗi 5xx; healthcheck của ClickHouse (/ping) và Vector (/health) đều là yêu cầu HTTP.
+  - So sánh giao thức HTTP và giao thức nhị phân riêng trên TCP: ClickHouse mở cổng 8123 (HTTP, dễ gọi từ mọi công cụ) và 9000 (Native TCP, hiệu quả hơn); Kafka dùng giao thức nhị phân riêng trên TCP cổng 9092.
+  - Kết nối hai bước của Kafka (listeners và advertised listeners): địa chỉ Broker quảng bá phải phân giải và đi tới được từ phía client; container dùng kafka:9092, máy Windows dùng localhost:29092 (mục 4.2.10).
+  - Chẩn đoán sự cố mạng thực tế (Lỗi #1): phân biệt lỗi cấu hình và lỗi đường truyền; hiểu vai trò của CDN, đường dẫn có chữ ký và thời hạn, kết nối TCP/TLS bị đóng giữa chừng (EOF) qua HTTPS cổng 443.
+  - Tối ưu lưu lượng mạng (mục 8.3): gom lô (batching) giảm số lượt gửi; nén lz4 và bỏ trường thừa giảm 68% số byte mỗi bản tin; hiểu rằng mỗi bản ghi có phần đầu (header) chiếm chỗ, gửi lô càng nhỏ thì phần đầu càng "đắt".
+  - Bảo mật đường truyền: Vector gửi dữ liệu vào ClickHouse bằng HTTP kèm xác thực Basic Auth. Basic Auth chỉ mã hóa base64 tên đăng nhập và mật khẩu (không phải mã hóa bảo mật), nên nếu không có TLS thì bất kỳ ai bắt được gói tin trên đường truyền đều đọc được mật khẩu.
+
+Phần B – Kế hoạch áp dụng chuyên sâu tiếp theo:
+  - Khảo sát mạng thực tế của hệ thống: lệnh docker network inspect (dải địa chỉ, gateway, IP từng container); trong container xem /etc/resolv.conf (máy chủ DNS nội bộ 127.0.0.11), getent hosts, ss -tlnp (các cổng đang lắng nghe).
+  - Bắt gói tin (tcpdump) để quan sát trực tiếp các lô dữ liệu Vector gửi tới ClickHouse và minh họa vấn đề Basic Auth không có TLS.
+  - Thu hẹp bề mặt tấn công: ánh xạ các cổng nội bộ về 127.0.0.1 thay vì 0.0.0.0, chỉ mở những cổng thật sự cần.
+  - Phân đoạn mạng (network segmentation): tách mạng thu thập và mạng lưu trữ, để dịch vụ demo không truy cập được ClickHouse.
+  - Giả lập sự cố mạng (ngắt container khỏi mạng, cấu hình sai advertised listeners) để kiểm chứng cảnh báo và viết runbook.
+
 
 10.2. Kiến thức Quản trị Linux (LPI) áp dụng trong project
-- Phần A - Các kiến thức đã vận dụng thực tế:
-  - Quy chuẩn ký tự xuống dòng LF trên Linux so với CRLF trên Windows (.gitattributes và tránh lỗi thực thi script).
-  - Giới hạn tài nguyên cấp hệ điều hành: ulimit -n (nofile) cho ClickHouse, quản lý bộ nhớ (OOM Killer, exit code 137) và JVM heap cho Kafka.
-  - Biến môi trường, cơ chế nội suy biến và ký tự thoát.
-  - Hệ thống tệp tin và gắn kết (Mount): Bind mount so với Named volume, phân quyền chỉ đọc (:ro), quyền sở hữu người dùng/nhóm (uid/gid) và lý do tạm dùng root cho Kafka trong lab.
-  - Tự động hóa vận hành: Mã thoát tiến trình (exit code), cơ chế thử lại (retry) trong script và điều kiện khởi động tuần tự.
-- Phần B - Các hạng mục quản trị Linux chuyên sâu [Dự kiến / Bổ sung sau]:
-  - Xoay vòng file log bằng logrotate và kiểm chứng Vector đọc tiếp không mất/trùng theo inode.
-  - Loại bỏ quyền root trên container Kafka bằng cách phân quyền đúng uid/gid cho volume.
-  - Viết script Bash tự động kiểm tra sức khỏe (healthcheck.sh) và sao lưu ClickHouse (backup-clickhouse.sh) chạy định kỳ qua cron.
-  - Thực hành chẩn đoán tiến trình và tài nguyên trực tiếp trong Linux container (ps, top, free, df, du, /proc).
+
+Phần A – Kiến thức đã vận dụng thực tế:
+  - Ký tự xuống dòng: Linux dùng LF, Windows dùng CRLF. Script có CRLF chạy trong container Linux sẽ lỗi; project ép LF bằng file .gitattributes, riêng script PowerShell giữ CRLF.
+  - Giới hạn tài nguyên của hệ điều hành: ulimit -n (số file mở đồng thời) được nâng lên 262.144 cho ClickHouse vì mỗi cột trong mỗi Part là một file; giới hạn RAM container, cơ chế OOM Killer và mã thoát 137; giới hạn bộ nhớ heap của Java cho Kafka (-Xms512m -Xmx512m).
+  - Biến môi trường và cơ chế thay biến: file .env, cú pháp thay biến của Docker Compose (kèm giá trị mặc định dạng tên biến :- giá trị), cách viết ký tự đô-la thật, và bẫy Vector thay biến cả trong chú thích (Lỗi #2).
+  - Hệ thống file và gắn kết (mount): bind mount và named volume, quyền chỉ đọc :ro theo nguyên tắc quyền tối thiểu, quyền sở hữu theo uid/gid (lý do container Kafka tạm chạy bằng root – mục 4.3.3).
+  - Mã thoát của tiến trình và tự động hóa: kiểm tra mã thoát sau mỗi lệnh quan trọng, cơ chế thử lại khi lỗi mạng (Lỗi #1); điều kiện khởi động theo mã thoát (kafka-init thoát với mã 0).
+  - So sánh chạy script trên Windows và Linux: phải gõ .\ trước tên script (giống ./ trên Linux vì thư mục hiện tại không nằm trong PATH); chính sách Execution Policy chặn file .ps1 (tương tự file thiếu quyền thực thi chmod +x trên Linux).
+  - Lệnh chẩn đoán trong container: tail (xem dòng log mới), du -sh (đo dung lượng thư mục bộ đệm), các lệnh của Kafka (kafka-topics.sh, kafka-consumer-groups.sh, kafka-configs.sh, kafka-log-dirs.sh).
+
+Phần B – Kế hoạch áp dụng chuyên sâu tiếp theo:
+  - Xoay vòng file log bằng logrotate kết hợp cron, kiểm chứng Vector đọc tiếp đúng sau khi file bị xoay (không mất, không trùng) – đồng thời khắc phục hạn chế file log phình mãi.
+  - Bỏ quyền root của container Kafka bằng cách đổi quyền sở hữu volume (chown) về đúng uid/gid của người dùng appuser trong image.
+  - Viết script Bash chạy định kỳ bằng cron: kiểm tra sức khỏe (endpoint, LAG, số Part của ClickHouse) và sao lưu ClickHouse có xóa bản cũ, kèm một lần thử khôi phục.
+  - Thực hành chẩn đoán tiến trình và tài nguyên trong container (ps, top, free, df, /proc) mỗi khi có sự cố và ghi vào sổ lỗi.
 
 
-CHƯƠNG 11. SO SÁNH PHƯƠNG ÁN, HẠN CHẾ VÀ HƯỚNG PHÁT TRIỂN [Đã có dữ liệu]
+CHƯƠNG 11. SO SÁNH PHƯƠNG ÁN, HẠN CHẾ VÀ HƯỚNG PHÁT TRIỂN
 
 11.1. So sánh với các giải pháp và kiến trúc thay thế
-- Tầng thu thập: Vector so với Fluent Bit, Promtail/Alloy và Logstash.
-- Tầng lưu trữ và phân tích: ClickHouse so với Elasticsearch (ELK Stack) và Grafana Loki (LGTM Stack).
-- Cách kết nối Kafka vào ClickHouse: Dùng Vector Aggregator so với dùng ClickHouse Kafka Table Engine tích hợp sẵn.
+
+11.1.1. Tầng thu thập: Vector so với Fluent Bit, Promtail/Grafana Alloy và Logstash
+  - Logstash: thành viên lâu đời của bộ ELK, rất nhiều plugin, nhưng chạy trên máy ảo Java nên tốn RAM; thường dùng làm bộ xử lý tập trung hơn là đặt trên từng máy.
+  - Fluent Bit: viết bằng C, rất nhẹ, phổ biến trên Kubernetes; khả năng biến đổi dữ liệu đơn giản hơn.
+  - Promtail / Grafana Alloy: bộ thu thập của hệ sinh thái Grafana, gắn chặt với Loki (Grafana định hướng chuyển dần từ Promtail sang Alloy).
+  - Vector (lựa chọn của project): viết bằng Rust, nhẹ; một phần mềm đóng được cả hai vai trò Agent và Aggregator; ngôn ngữ VRL kiểm tra lỗi trước khi chạy; có sẵn Sink cho cả Kafka và ClickHouse; hỗ trợ xác nhận đầu-cuối – đúng cơ chế đã giúp sửa Lỗi #4.
+
+11.1.2. Tầng lưu trữ: ClickHouse so với Elasticsearch và Grafana Loki
+Điểm neo: mục 6.1 và các trao đổi trong quá trình làm project đã so sánh Vector với Promtail, ClickHouse với Loki/Mimir trong bộ công cụ LGTM của Grafana.
+  - Elasticsearch (bộ ELK): lập chỉ mục toàn văn (inverted index) cho từng từ, rất mạnh khi tìm kiếm văn bản tự do; đổi lại tốn nhiều RAM và đĩa.
+  - Grafana Loki: chỉ lập chỉ mục các nhãn (label) như tên dịch vụ, còn nội dung log được nén thành từng khối; rất tiết kiệm, nhưng thống kê phức tạp trên nội dung log chậm hơn.
+  - ClickHouse (lựa chọn của project): lưu theo cột, nén tốt, truy vấn thống kê bằng SQL rất nhanh – phù hợp nhu cầu chính của project là đếm, tính tỷ lệ, nhóm theo thời gian; tìm kiếm văn bản tự do không phải thế mạnh (thể hiện ở kết quả Q5, mục 8.5.6).
+
+11.1.3. Cách đưa dữ liệu từ Kafka vào ClickHouse: Vector Aggregator so với Kafka Table Engine của ClickHouse
+  - Kafka Table Engine: ClickHouse tự đọc Kafka thông qua một bảng đặc biệt kết hợp Materialized View; bớt được một thành phần trong kiến trúc.
+  - Vector Aggregator (lựa chọn của project): logic xử lý nằm ở một nơi riêng, viết bằng VRL thay vì SQL; dễ quan sát (vector top, /health), dễ cấu hình xác nhận đầu-cuối, bộ đệm và gom lô; ClickHouse chỉ làm đúng việc lưu trữ và truy vấn. Đánh đổi: thêm một container cần vận hành.
+
 
 11.2. Hạn chế hiện tại của hệ thống (phạm vi môi trường lab)
-- Kafka chạy đơn lẻ 1 broker, replication factor = 1 (không có dự phòng khi hỏng node hoặc hỏng đĩa).
-- Container Kafka hiện chạy bằng quyền root (user 0:0) do vấn đề quyền thư mục volume.
-- Các cổng dịch vụ nội bộ đang ánh xạ trên 0.0.0.0 (máy khác cùng mạng nội bộ có thể truy cập được).
-- Chưa bật mã hóa đường truyền (TLS) và xác thực SASL giữa các thành phần.
-- Chưa có cơ chế sao lưu định kỳ tự động và phục hồi thảm họa (backup/restore) cho ClickHouse.
-- Cơ chế at-least-once có thể phát sinh một vài dòng log trùng lặp khi Vector Aggregator khởi động lại đột ngột (do ClickHouse không chặn khóa trùng).
+
+Về độ bền và quy mô:
+  - Kafka chạy 1 Broker, replication factor = 1: hỏng ổ đĩa hoặc volume của Kafka là mất phần log chưa kịp đưa sang ClickHouse.
+  - Cơ chế at-least-once có thể sinh vài dòng log trùng khi Aggregator khởi động lại đột ngột, vì khóa sắp xếp của ClickHouse không chặn dữ liệu trùng (mục 5.2.2).
+  - Chưa có sao lưu và khôi phục định kỳ cho ClickHouse.
+  - Chưa có xoay vòng file log (log rotation) ở các dịch vụ demo: file log lớn dần theo thời gian.
+  - Phép thử riêng cho bộ đệm trên đĩa của Agent mới được chuẩn bị kịch bản, chưa thực hiện.
+  - Chưa kiểm chứng cách hệ thống xử lý một dòng log hỏng (không đúng định dạng JSON): theo tài liệu Vector, khi bước chuẩn hóa VRL gặp lỗi, mặc định sự kiện gốc chưa biến đổi vẫn được chuyển tiếp; nếu đúng như vậy, dòng đó có thể vào ClickHouse với thời gian mặc định và không hiện trên dashboard. Cần kiểm chứng và bổ sung xử lý lỗi rõ ràng.
+
+Về bảo mật:
+  - Container Kafka chạy bằng quyền root do vấn đề quyền sở hữu volume.
+  - Các cổng dịch vụ ánh xạ trên 0.0.0.0: máy khác cùng mạng nội bộ có thể truy cập ClickHouse, Kafka, Grafana.
+  - Chưa mã hóa đường truyền (TLS) và chưa xác thực giữa Vector và Kafka (SASL); mật khẩu ClickHouse đi qua mạng nội bộ Docker bằng Basic Auth không mã hóa.
+  - Điểm nhận thông báo Telegram tạo bằng tay trên giao diện, chưa khai báo bằng file.
+
+Về dữ liệu và đo đạc:
+  - Dữ liệu log là giả lập, phân bố rất đều nên mức nền "đẹp" hơn thực tế; mức nền cảnh báo mới đo trong 34 phút.
+  - Benchmark dùng 1 triệu dòng giả và mỗi truy vấn mới chạy một lần; kết luận dựa trên số dòng/byte đọc, chưa dựa trên thời gian.
+  - Cột host ghi tên máy chạy Vector (nơi thu thập), không phải máy sinh ra log.
+  - Nginx demo trả lời tức thì nên độ trễ luôn bằng 0, chưa phản ánh được độ trễ thật của một máy chủ web.
+  - Truy vấn chỉ lọc theo thời gian trên bảng log gốc đọc nhiều dữ liệu hơn bảng phiên bản 1 (đánh đổi đã chấp nhận, bù bằng bảng tổng hợp).
+
 
 11.3. Hướng phát triển lên môi trường Production
-- Triển khai cụm Kafka tối thiểu 3 broker và 3 controller KRaft (replication factor = 3, min.insync.replicas = 2, acks = all).
-- Triển khai ClickHouse theo mô hình cụm phân tán có nhân bản (ReplicatedMergeTree kết hợp ClickHouse Keeper).
-- Bổ sung bảo mật mạng toàn diện (TLS/mTLS, SASL, phân đoạn mạng, giới hạn truy cập, bỏ quyền root).
-- Bổ sung giám sát chính hạ tầng log pipeline (Prometheus/Vector internal metrics, Kafka exporter) và tự động hóa triển khai bằng CI/CD hoặc Kubernetes.
+
+  - Kafka: cụm tối thiểu 3 Broker và 3 Controller KRaft; replication factor = 3, min.insync.replicas = 2, acks = all.
+  - ClickHouse: cụm phân tán có nhân bản (ReplicatedMergeTree kết hợp ClickHouse Keeper); sao lưu định kỳ; cân nhắc projection sắp xếp theo thời gian cho các truy vấn chỉ lọc thời gian; chuyển Skip Index tokenbf_v1 sang text index khi nâng cấp lên ClickHouse 26.2 trở lên.
+  - Bảo mật: TLS/mTLS, SASL cho Kafka, phân đoạn mạng, chỉ mở cổng cần thiết, bỏ quyền root, khai báo điểm nhận cảnh báo bằng file với bí mật lấy từ biến môi trường hoặc kho bí mật.
+  - Giám sát chính pipeline: thu thập chỉ số nội bộ của Vector và Kafka (ví dụ Consumer Lag) để cảnh báo sớm hơn, bên cạnh cảnh báo độ tươi dữ liệu hiện có.
+  - Tự động hóa triển khai bằng CI/CD hoặc Kubernetes; đo mức nền cảnh báo trên dữ liệu thật trong nhiều ngày, gồm cả giờ cao điểm.
 
 
 PHỤ LỤC
 
-Phụ lục A. Bảng tra cứu thuật ngữ chuyên ngành (Tiếng Anh - Tiếng Việt - Giải thích ngắn)
-Phụ lục B. Danh mục tài liệu tham khảo chính thức (Official Documentation kèm phiên bản sử dụng và ngày đối chiếu)
-- Vector 0.46.1 (vector.dev)
-- Apache Kafka 3.9.0 (kafka.apache.org/39)
-- ClickHouse 25.3 (clickhouse.com/docs)
-- Grafana 11.6.0 (grafana.com/docs)
-Phụ lục C. Danh sách hình ảnh minh chứng cần chụp và chèn vào bản Word
-- Sơ đồ kiến trúc tổng thể (2 chế độ) và sơ đồ mạng.
-- Ảnh chụp trạng thái container (docker compose ps) ở chế độ direct và kafka.
-- Ảnh chụp giao diện Kafka UI (topic logs, 3 partition, danh sách message đã parse).
-- Ảnh chụp kết quả kiểm chứng tắt ClickHouse (LAG trước, trong và sau khi khôi phục).
-- Ảnh chụp Dashboard ProjectOps - Log Overview trên Grafana (đủ 4 panel).
-- Ảnh chụp cảnh báo Telegram (Normal → Pending → Firing → Resolved) nếu hoàn thiện mốc 4.
-- Ảnh chụp bảng số liệu đo hiệu năng query trước và sau tối ưu nếu hoàn thiện mốc 5.
+Phụ lục A. Bảng tra cứu thuật ngữ chuyên ngành (Tiếng Anh – Tiếng Việt – Giải thích ngắn)
+  - Acknowledgement (End-to-End) – Xác nhận đầu-cuối – Nguồn chỉ xác nhận đã nhận dữ liệu khi đích đã ghi thành công.
+  - Advertised Listener – Địa chỉ quảng bá – Địa chỉ Kafka trả về cho client để kết nối ở bước thứ hai.
+  - Alert Fatigue – Mệt mỏi vì cảnh báo – Báo nhầm quá nhiều khiến người trực lờ đi cảnh báo.
+  - At-least-once – Ít nhất một lần – Không mất dữ liệu nhưng có thể trùng.
+  - Backpressure – Áp lực ngược – Khâu sau bị kẹt thì khâu trước tự dừng nhận thêm.
+  - Baseline – Mức nền – Giá trị bình thường của một chỉ số khi không có sự cố.
+  - Batching – Gom lô – Gom nhiều bản ghi để gửi một lần.
+  - Benchmark – Đo so sánh – Phép đo có kiểm soát (cùng dữ liệu, cùng truy vấn).
+  - Bind Mount / Named Volume – Gắn thư mục / Ổ lưu trữ do Docker quản lý – Hai cách lưu dữ liệu ngoài container.
+  - Buffer – Bộ đệm – Nơi giữ tạm dữ liệu chờ gửi.
+  - Checkpoint – Điểm đánh dấu – Vị trí Vector đã đọc tới trong file.
+  - Codec – Bộ mã hóa nén – Thuật toán nén áp dụng cho từng cột (LZ4, ZSTD, Delta).
+  - Configuration Drift – Lệch cấu hình – Cấu hình thật khác cấu hình lưu trong Git.
+  - Consumer Group – Nhóm tiêu thụ – Các consumer chia nhau đọc partition.
+  - Consumer Lag – Độ trễ tiêu thụ – Số bản tin đã ghi mà chưa được đọc.
+  - Data Part – Phần dữ liệu – Thư mục dữ liệu bất biến tạo ra sau mỗi lần INSERT vào ClickHouse.
+  - Freshness – Độ tươi dữ liệu – Dữ liệu mới nhất cách hiện tại bao lâu.
+  - Granule – Khối dữ liệu – Nhóm 8.192 dòng, đơn vị đọc nhỏ nhất của ClickHouse.
+  - Infrastructure as Code – Hạ tầng dưới dạng mã – Quản lý cấu hình bằng file trong Git.
+  - KRaft – Kafka Raft – Cơ chế Kafka tự quản lý siêu dữ liệu, thay ZooKeeper.
+  - LowCardinality – Ít giá trị khác nhau – Kiểu dữ liệu mã hóa từ điển của ClickHouse.
+  - Materialized View – Khung nhìn vật lý – Trigger tự tính dữ liệu tổng hợp khi INSERT.
+  - Offset – Số thứ tự bản tin – Vị trí của bản tin trong một partition.
+  - Partition (Kafka) / PARTITION BY (ClickHouse) – Phân vùng – Chia dữ liệu thành phần nhỏ để xử lý song song (Kafka) hoặc quản lý theo thời gian (ClickHouse).
+  - Pending / Firing / Resolved – Chờ xác nhận / Đang báo động / Đã khắc phục – Các trạng thái của cảnh báo.
+  - Provisioning – Cấp phát cấu hình từ file – Khai báo cấu hình bằng file để dựng lại tự động.
+  - Replay – Đọc lại – Lùi offset để đọc lại dữ liệu cũ trong Kafka.
+  - Retention / TTL – Thời hạn lưu trữ – Dữ liệu cũ tự xóa sau thời hạn quy định.
+  - Severity – Mức độ nghiêm trọng – Nhãn warning/critical của cảnh báo.
+  - Sparse Primary Index – Chỉ mục chính dạng thưa – Chỉ lưu một mốc cho mỗi granule.
+  - VRL (Vector Remap Language) – Ngôn ngữ biến đổi của Vector – Dùng để bóc tách và chuẩn hóa log.
+
+Phụ lục B. Danh mục tài liệu tham khảo chính thức (đối chiếu ngày 2026-11-30 và 2026-12-04)
+  - Vector 0.46.1:
+    https://vector.dev/docs/reference/configuration/
+    https://vector.dev/docs/reference/vrl/
+    https://vector.dev/docs/architecture/guarantees/
+    https://vector.dev/docs/setup/going-to-prod/arch/aggregator/
+    https://vector.dev/docs/reference/configuration/sources/kafka/
+  - Apache Kafka 3.9.0:
+    https://kafka.apache.org/39/getting-started/introduction/
+    https://kafka.apache.org/39/design/design/
+    https://kafka.apache.org/39/operations/basic-kafka-operations/
+    https://kafka.apache.org/39/operations/kraft/
+    https://kafka.apache.org/39/configuration/broker-configs/
+    https://kafka.apache.org/39/configuration/topic-level-configs/
+  - ClickHouse 25.3 (tài liệu trực tuyến là bản mới nhất; một số chi tiết khác theo phiên bản):
+    https://clickhouse.com/docs/intro
+    https://clickhouse.com/docs/engines/table-engines/mergetree-family/mergetree
+    https://clickhouse.com/docs/guides/best-practices/sparse-primary-indexes
+    https://clickhouse.com/docs/partitions
+    https://clickhouse.com/docs/best-practices/select-data-types
+    https://clickhouse.com/docs/observability/managing-data
+    https://clickhouse.com/docs/concepts/features/materialized-views/incremental-materialized-view
+    https://clickhouse.com/docs/optimize/skipping-indexes
+    https://clickhouse.com/docs/reference/system-tables/query_log
+    https://clickhouse.com/docs/resources/support-center/knowledge-base/troubleshooting/exception-too-many-parts
+  - Grafana 11.6.0: https://grafana.com/docs/grafana/latest/ (mục Alerting, Provisioning) và plugin https://grafana.com/grafana/plugins/grafana-clickhouse-datasource/
+Danh sách link chi tiết theo từng khái niệm nằm trong các file docs/05, docs/06, docs/07 của kho mã nguồn.
+
+Phụ lục C. Minh chứng trực tiếp khi trình bày
+Toàn bộ minh chứng được trình diễn trực tiếp trên hệ thống đang chạy (không dùng ảnh chụp):
+  - Trạng thái container: docker compose ps ở chế độ direct và kafka.
+  - Kafka UI: topic logs, 3 partition, bản tin JSON đã chuẩn hóa, nhóm vector-clickhouse và LAG.
+  - Phép thử tắt ClickHouse: LAG tăng khi tắt, về gần 0 khi bật lại.
+  - Dashboard "ProjectOps – Log Overview" với dữ liệu thời gian thực.
+  - Cảnh báo Telegram: gây sự cố bằng simulate-5xx.ps1, quan sát Pending → Firing → Resolved.
+  - So sánh băng thông Kafka bằng công tắc VECTOR_AGENT_OUT và script measure-kafka.ps1.
+  - EXPLAIN indexes = 1 trên bảng logs.logs để thấy chỉ mục chính khoanh vùng theo service/level.
