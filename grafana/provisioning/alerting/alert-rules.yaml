@@ -1,14 +1,46 @@
+# =====================================================================
+# alert-rules.yaml – BỘ ALERT ĐÃ TINH CHỈNH (mốc 5, 2026-12-04)
+# ---------------------------------------------------------------------
+# Bản mốc 4 (trước tinh chỉnh): docs/_archive/moc5-truoc-toi-uu/alert-rules.yaml
+# Lý do từng con số (đo mức nền 2026-12-04): docs/08 mục D.2, D.3. Giải thích dễ hiểu: docs/09 Phần 4.
+#
+# 6 rule = 3 loại x 2 mức độ (nhãn severity):
+#   | Loại                      | warning            | critical           |
+#   | Nginx tỉ lệ 5xx (%)       | > 15, for 2m       | > 50, for 1m       |
+#   | App tỉ lệ ERROR (%)       | > 25, for 2m       | > 40, for 1m       |
+#   | Độ tươi dữ liệu (giây)    | > 60, for 1m       | > 300, for 1m      |
+#
+# Nguyên tắc "1 sự cố -> 1 cảnh báo đúng chỗ":
+#   - Chỉ rule độ tươi CRITICAL bắt trạng thái lỗi truy vấn (execErrState: Alerting) và không có dữ liệu
+#     (noDataState: Alerting) -> ClickHouse chết chỉ nhận 1 cảnh báo, không bị 6 rule cùng báo lỗi.
+#   - Các rule còn lại: NoData / Error -> OK (vì sự cố đó đã có rule độ tươi lo).
+# Lưu ý viết file: KHÔNG dùng ký tự đô-la trong file này (Grafana có thể hiểu là biến môi trường).
+# Grafana nạp file này khi khởi động: docker compose restart grafana
+# Rule nạp từ file bị KHÓA trên giao diện (muốn sửa: sửa file rồi restart).
+# =====================================================================
 apiVersion: 1
+
+# Xóa 3 rule cũ của mốc 4 (cùng uid trong bản export) để không bị báo trùng
+deleteRules:
+    - orgId: 1
+      uid: bg64aajbf7ksgf      # Nginx 5xx rate cao (cũ)
+    - orgId: 1
+      uid: cg64agrp6crgge      # Không có log (cũ) -> thay bằng rule độ tươi
+    - orgId: 1
+      uid: bg64aknyc3xfkc      # App ERROR tăng cao (cũ, ngưỡng tuyệt đối 30/phút)
+
 groups:
     - orgId: 1
-      name: Interval 1 minutes
+      name: ProjectOps - tinh chinh moc 5
       folder: ProjectOps
-      interval: 1m
+      interval: 1m             # CHU KỲ KIỂM TRA: cứ 1 phút chạy mọi rule trong nhóm 1 lần
       rules:
-        - uid: bg64aajbf7ksgf
-          title: Nginx 5xx rate cao
+        # -------------------------------------------------------------
+        - uid: pj-nginx-5xx-warning
+          title: "[WARNING] Nginx ti le 5xx cao"
           condition: C
           data:
+            # A = HỎI: chạy SQL trên ClickHouse, trả về cột số "value" (có thể kèm cột "service" để tách nhiều chuỗi)
             - refId: A
               queryType: table
               relativeTimeRange:
@@ -20,35 +52,13 @@ groups:
                 format: 1
                 intervalMs: 1000
                 maxDataPoints: 43200
-                meta:
-                    builderOptions:
-                        columns: []
-                        database: ""
-                        limit: 1000
-                        meta: {}
-                        mode: list
-                        queryType: table
-                        table: ""
-                pluginVersion: 4.25.0
                 queryType: table
-                rawSql: "SELECT countIf(status >= 500) * 100.0 / greatest(count(), 1) AS value\r\nFROM logs.logs\r\nWHERE service = 'nginx' AND ts > now() - INTERVAL 1 MINUTE"
+                rawSql: "SELECT if(count() < 20, 0, countIf(status >= 500) * 100.0 / count()) AS value\nFROM logs.logs\nWHERE service = 'nginx' AND ts > now() - INTERVAL 1 MINUTE"
                 refId: A
+            # B = RÚT GỌN: mỗi chuỗi lấy giá trị cuối cùng (last)
             - refId: B
               datasourceUid: __expr__
               model:
-                conditions:
-                    - evaluator:
-                        params: []
-                        type: gt
-                      operator:
-                        type: and
-                      query:
-                        params:
-                            - B
-                      reducer:
-                        params: []
-                        type: last
-                      type: query
                 datasource:
                     type: __expr__
                     uid: __expr__
@@ -58,6 +68,7 @@ groups:
                 reducer: last
                 refId: B
                 type: reduce
+            # C = SO SÁNH: B > 15 thì coi là vượt ngưỡng
             - refId: C
               datasourceUid: __expr__
               model:
@@ -85,23 +96,25 @@ groups:
                 type: threshold
           dashboardUid: projectops-log-overview
           panelId: 2
-          noDataState: NoData
-          execErrState: Error
-          for: 1m
+          noDataState: OK
+          execErrState: OK
+          for: 2m
+          labels:
+            severity: warning
           annotations:
             __dashboardUid__: projectops-log-overview
             __panelId__: "2"
-            description: |-
-                tỉ lệ >15%
-                Liên hệ tôi: 0123456789
-            summary: Test 5xx
+            summary: "WARNING: ti le loi 5xx cua nginx > 15% trong 2 phut"
+            description: "Muc nen ~5%. Kiem tra panel \"Ti le loi 5xx cua nginx\" va log ERROR cua nginx. Runbook: docs/loi-va-cach-xu-ly.md"
           isPaused: false
           notification_settings:
             receiver: Telegram bot token
-        - uid: cg64agrp6crgge
-          title: Không có log
+        # -------------------------------------------------------------
+        - uid: pj-nginx-5xx-critical
+          title: "[CRITICAL] Nginx ti le 5xx rat cao"
           condition: C
           data:
+            # A = HỎI: chạy SQL trên ClickHouse, trả về cột số "value" (có thể kèm cột "service" để tách nhiều chuỗi)
             - refId: A
               queryType: table
               relativeTimeRange:
@@ -113,35 +126,13 @@ groups:
                 format: 1
                 intervalMs: 1000
                 maxDataPoints: 43200
-                meta:
-                    builderOptions:
-                        columns: []
-                        database: ""
-                        limit: 1000
-                        meta: {}
-                        mode: list
-                        queryType: table
-                        table: ""
-                pluginVersion: 4.25.0
                 queryType: table
-                rawSql: "SELECT count() AS value\r\nFROM logs.logs\r\nWHERE ts > now() - INTERVAL 2 MINUTE\r\n"
+                rawSql: "SELECT if(count() < 20, 0, countIf(status >= 500) * 100.0 / count()) AS value\nFROM logs.logs\nWHERE service = 'nginx' AND ts > now() - INTERVAL 1 MINUTE"
                 refId: A
+            # B = RÚT GỌN: mỗi chuỗi lấy giá trị cuối cùng (last)
             - refId: B
               datasourceUid: __expr__
               model:
-                conditions:
-                    - evaluator:
-                        params: []
-                        type: gt
-                      operator:
-                        type: and
-                      query:
-                        params:
-                            - B
-                      reducer:
-                        params: []
-                        type: last
-                      type: query
                 datasource:
                     type: __expr__
                     uid: __expr__
@@ -151,14 +142,15 @@ groups:
                 reducer: last
                 refId: B
                 type: reduce
+            # C = SO SÁNH: B > 50 thì coi là vượt ngưỡng
             - refId: C
               datasourceUid: __expr__
               model:
                 conditions:
                     - evaluator:
                         params:
-                            - 1
-                        type: lt
+                            - 50
+                        type: gt
                       operator:
                         type: and
                       query:
@@ -177,22 +169,26 @@ groups:
                 refId: C
                 type: threshold
           dashboardUid: projectops-log-overview
-          panelId: 4
-          noDataState: NoData
-          execErrState: Error
+          panelId: 2
+          noDataState: OK
+          execErrState: OK
           for: 1m
+          labels:
+            severity: critical
           annotations:
             __dashboardUid__: projectops-log-overview
-            __panelId__: "4"
-            description: 'alo me: 0123456789'
-            summary: 'contact: Phong'
+            __panelId__: "2"
+            summary: "CRITICAL: hon mot nua request nginx loi 5xx"
+            description: "Xu ly ngay: kiem tra service phia sau nginx. Muc nen ~5%."
           isPaused: false
           notification_settings:
             receiver: Telegram bot token
-        - uid: bg64aknyc3xfkc
-          title: App ERROR tăng cao
+        # -------------------------------------------------------------
+        - uid: pj-app-error-warning
+          title: "[WARNING] App ti le ERROR cao"
           condition: C
           data:
+            # A = HỎI: chạy SQL trên ClickHouse, trả về cột số "value" (có thể kèm cột "service" để tách nhiều chuỗi)
             - refId: A
               queryType: table
               relativeTimeRange:
@@ -204,35 +200,13 @@ groups:
                 format: 1
                 intervalMs: 1000
                 maxDataPoints: 43200
-                meta:
-                    builderOptions:
-                        columns: []
-                        database: ""
-                        limit: 1000
-                        meta: {}
-                        mode: list
-                        queryType: table
-                        table: ""
-                pluginVersion: 4.25.0
                 queryType: table
-                rawSql: "SELECT service, countIf(level = 'ERROR') AS value\r\nFROM logs.logs\r\nWHERE ts > now() - INTERVAL 1 MINUTE AND service LIKE 'app-%'\r\nGROUP BY service\r\n"
+                rawSql: "SELECT service, countIf(level = 'ERROR') * 100.0 / greatest(count(), 1) AS value\nFROM logs.logs\nWHERE service LIKE 'app-%' AND ts > now() - INTERVAL 2 MINUTE\nGROUP BY service"
                 refId: A
+            # B = RÚT GỌN: mỗi chuỗi lấy giá trị cuối cùng (last)
             - refId: B
               datasourceUid: __expr__
               model:
-                conditions:
-                    - evaluator:
-                        params: []
-                        type: gt
-                      operator:
-                        type: and
-                      query:
-                        params:
-                            - B
-                      reducer:
-                        params: []
-                        type: last
-                      type: query
                 datasource:
                     type: __expr__
                     uid: __expr__
@@ -242,13 +216,14 @@ groups:
                 reducer: last
                 refId: B
                 type: reduce
+            # C = SO SÁNH: B > 25 thì coi là vượt ngưỡng
             - refId: C
               datasourceUid: __expr__
               model:
                 conditions:
                     - evaluator:
                         params:
-                            - 30
+                            - 25
                         type: gt
                       operator:
                         type: and
@@ -269,15 +244,238 @@ groups:
                 type: threshold
           dashboardUid: projectops-log-overview
           panelId: 4
-          noDataState: NoData
-          execErrState: Error
-          for: 1m
+          noDataState: OK
+          execErrState: OK
+          for: 2m
+          labels:
+            severity: warning
           annotations:
             __dashboardUid__: projectops-log-overview
             __panelId__: "4"
-            description: 'alo: 0123456789'
-            summary: 'COntact: Phong'
-          labels: {}
+            summary: "WARNING: ti le log ERROR cua 1 app > 25% trong 2 phut"
+            description: "Muc nen: app-order ~5%, app-payment ~10%. Nhan service cho biet app nao."
+          isPaused: false
+          notification_settings:
+            receiver: Telegram bot token
+        # -------------------------------------------------------------
+        - uid: pj-app-error-critical
+          title: "[CRITICAL] App ti le ERROR rat cao"
+          condition: C
+          data:
+            # A = HỎI: chạy SQL trên ClickHouse, trả về cột số "value" (có thể kèm cột "service" để tách nhiều chuỗi)
+            - refId: A
+              queryType: table
+              relativeTimeRange:
+                from: 600
+                to: 0
+              datasourceUid: clickhouse
+              model:
+                editorType: sql
+                format: 1
+                intervalMs: 1000
+                maxDataPoints: 43200
+                queryType: table
+                rawSql: "SELECT service, countIf(level = 'ERROR') * 100.0 / greatest(count(), 1) AS value\nFROM logs.logs\nWHERE service LIKE 'app-%' AND ts > now() - INTERVAL 2 MINUTE\nGROUP BY service"
+                refId: A
+            # B = RÚT GỌN: mỗi chuỗi lấy giá trị cuối cùng (last)
+            - refId: B
+              datasourceUid: __expr__
+              model:
+                datasource:
+                    type: __expr__
+                    uid: __expr__
+                expression: A
+                intervalMs: 1000
+                maxDataPoints: 43200
+                reducer: last
+                refId: B
+                type: reduce
+            # C = SO SÁNH: B > 40 thì coi là vượt ngưỡng
+            - refId: C
+              datasourceUid: __expr__
+              model:
+                conditions:
+                    - evaluator:
+                        params:
+                            - 40
+                        type: gt
+                      operator:
+                        type: and
+                      query:
+                        params:
+                            - C
+                      reducer:
+                        params: []
+                        type: last
+                      type: query
+                datasource:
+                    type: __expr__
+                    uid: __expr__
+                expression: B
+                intervalMs: 1000
+                maxDataPoints: 43200
+                refId: C
+                type: threshold
+          dashboardUid: projectops-log-overview
+          panelId: 4
+          noDataState: OK
+          execErrState: OK
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            __dashboardUid__: projectops-log-overview
+            __panelId__: "4"
+            summary: "CRITICAL: ti le log ERROR cua 1 app > 40%"
+            description: "Xu ly ngay. Nhan service cho biet app nao."
+          isPaused: false
+          notification_settings:
+            receiver: Telegram bot token
+        # -------------------------------------------------------------
+        - uid: pj-freshness-warning
+          title: "[WARNING] Du lieu log bi cham"
+          condition: C
+          data:
+            # A = HỎI: chạy SQL trên ClickHouse, trả về cột số "value" (có thể kèm cột "service" để tách nhiều chuỗi)
+            - refId: A
+              queryType: table
+              relativeTimeRange:
+                from: 600
+                to: 0
+              datasourceUid: clickhouse
+              model:
+                editorType: sql
+                format: 1
+                intervalMs: 1000
+                maxDataPoints: 43200
+                queryType: table
+                rawSql: "SELECT service, dateDiff('second', max(ts), now()) AS value\nFROM logs.logs\nWHERE ts > now() - INTERVAL 1 DAY\nGROUP BY service"
+                refId: A
+            # B = RÚT GỌN: mỗi chuỗi lấy giá trị cuối cùng (last)
+            - refId: B
+              datasourceUid: __expr__
+              model:
+                datasource:
+                    type: __expr__
+                    uid: __expr__
+                expression: A
+                intervalMs: 1000
+                maxDataPoints: 43200
+                reducer: last
+                refId: B
+                type: reduce
+            # C = SO SÁNH: B > 60 thì coi là vượt ngưỡng
+            - refId: C
+              datasourceUid: __expr__
+              model:
+                conditions:
+                    - evaluator:
+                        params:
+                            - 60
+                        type: gt
+                      operator:
+                        type: and
+                      query:
+                        params:
+                            - C
+                      reducer:
+                        params: []
+                        type: last
+                      type: query
+                datasource:
+                    type: __expr__
+                    uid: __expr__
+                expression: B
+                intervalMs: 1000
+                maxDataPoints: 43200
+                refId: C
+                type: threshold
+          dashboardUid: projectops-log-overview
+          panelId: 1
+          noDataState: OK
+          execErrState: OK
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            __dashboardUid__: projectops-log-overview
+            __panelId__: "1"
+            summary: "WARNING: log moi nhat cua 1 service da cu hon 60 giay"
+            description: "Binh thuong ~4 giay. Kiem tra: service con sinh log? vector-agent? LAG Kafka? vector-aggregator?"
+          isPaused: false
+          notification_settings:
+            receiver: Telegram bot token
+        # -------------------------------------------------------------
+        - uid: pj-freshness-critical
+          title: "[CRITICAL] Pipeline log ngung hoac ClickHouse loi"
+          condition: C
+          data:
+            # A = HỎI: chạy SQL trên ClickHouse, trả về cột số "value" (có thể kèm cột "service" để tách nhiều chuỗi)
+            - refId: A
+              queryType: table
+              relativeTimeRange:
+                from: 600
+                to: 0
+              datasourceUid: clickhouse
+              model:
+                editorType: sql
+                format: 1
+                intervalMs: 1000
+                maxDataPoints: 43200
+                queryType: table
+                rawSql: "SELECT service, dateDiff('second', max(ts), now()) AS value\nFROM logs.logs\nWHERE ts > now() - INTERVAL 1 DAY\nGROUP BY service"
+                refId: A
+            # B = RÚT GỌN: mỗi chuỗi lấy giá trị cuối cùng (last)
+            - refId: B
+              datasourceUid: __expr__
+              model:
+                datasource:
+                    type: __expr__
+                    uid: __expr__
+                expression: A
+                intervalMs: 1000
+                maxDataPoints: 43200
+                reducer: last
+                refId: B
+                type: reduce
+            # C = SO SÁNH: B > 300 thì coi là vượt ngưỡng
+            - refId: C
+              datasourceUid: __expr__
+              model:
+                conditions:
+                    - evaluator:
+                        params:
+                            - 300
+                        type: gt
+                      operator:
+                        type: and
+                      query:
+                        params:
+                            - C
+                      reducer:
+                        params: []
+                        type: last
+                      type: query
+                datasource:
+                    type: __expr__
+                    uid: __expr__
+                expression: B
+                intervalMs: 1000
+                maxDataPoints: 43200
+                refId: C
+                type: threshold
+          dashboardUid: projectops-log-overview
+          panelId: 1
+          noDataState: Alerting
+          execErrState: Alerting
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            __dashboardUid__: projectops-log-overview
+            __panelId__: "1"
+            summary: "CRITICAL: khong co log moi hon 5 phut, hoac khong truy van duoc ClickHouse"
+            description: "Kiem tra theo thu tu: docker compose ps -> ClickHouse /ping -> LAG Kafka -> log vector-aggregator, vector-agent."
           isPaused: false
           notification_settings:
             receiver: Telegram bot token

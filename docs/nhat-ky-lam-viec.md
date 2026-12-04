@@ -25,8 +25,8 @@ Mọi lỗi ghi chi tiết vào **`docs/loi-va-cach-xu-ly.md`** (có mẫu sẵn
 | Ngày 2 | Mốc 3 điểm: Vector → ClickHouse → Grafana | 🔄 | Pipeline chạy, dashboard xong; còn screenshot + commit + tag |
 | Ngày 3 | Thêm Kafka | ✅ | Chế độ kafka chạy, đã kiểm chứng Kafka giữ log khi ClickHouse chết (Lỗi #4) |
 | Ngày 4 | Dashboard + alert cơ bản (mốc 4) | ✅ | 3 rule + Telegram hoạt động; rule export ở `grafana/provisioning/alerting/alert-rules.yaml`; **thiếu screenshot** |
-| Ngày 5 | Tối ưu buffering / retention / query | 🔄 | Kế hoạch `docs/08`; script benchmark ClickHouse sẵn sàng, chờ chạy |
-| Ngày 6 | Tinh chỉnh alert, test sự cố, automation | ⏳ | |
+| Ngày 5 | Tối ưu buffering / retention / query | ✅ | A ✅ (−45% dung lượng, −96% granule, TTL 7 ngày); B ✅ (Kafka −68%); C ✅ |
+| Ngày 6 | Tinh chỉnh alert, test sự cố, automation | 🔄 | Alert tinh chỉnh ✅ (6 rule, kiểm thử OK); automation Linux ⏳ |
 | Ngày 7 | Hoàn thiện tài liệu, tập demo (mốc 5) | 🔄 | Đã tạo khung dàn ý tại `docs/document.txt` |
 
 **Việc tiếp theo cần làm (theo thứ tự):**
@@ -247,6 +247,75 @@ Mọi lỗi ghi chi tiết vào **`docs/loi-va-cach-xu-ly.md`** (có mẫu sẵn
 - Tạo `docs/08-moc5-toi-uu.md` (5 hạng mục A–E) và bộ benchmark ClickHouse: `clickhouse/bench/01..03-*.sql`, `scripts/ch-sql.ps1`; mount `./clickhouse` vào container tại `/projectops` (chỉ đọc).
 - **Quyết định 27:** benchmark trên database riêng `bench` với 10 triệu dòng giả, không đụng bảng thật. Lý do: dữ liệu demo quá ít để thấy khác biệt; so sánh công bằng (cùng dữ liệu); không ảnh hưởng pipeline/dashboard đang chạy.
 - **Quyết định 28:** khóa sắp xếp v2 `(service, level, ts)`: cột ít giá trị đứng trước, theo khuyến nghị schema log của ClickHouse.
+
+### Phiên 17 (2026-12-03 11:19): Rà soát tài liệu cuối `docs/document.txt`
+- Người dùng đã viết chi tiết chương 3–6 (Vector, Kafka, ClickHouse, Grafana) theo hướng "người ít kiến thức đọc cũng hiểu"; bản Word `Document_ProjectOps.docx` là bản định dạng của file txt.
+- AI đọc toàn bộ, đối chiếu với cấu hình thật → nhận xét lưu tại `docs/review-document-2026-12-03.md` (không sửa file của người dùng).
+- Phát hiện chính: (1) Ch.6.4 lỗi thời + thông số alert trong tài liệu (for 2m, No data → Alerting) **khác** file rule thật (for 1m, NoData); (2) câu về hành vi mặc định No data/Error cần kiểm chứng; (3) **ứng viên Lỗi #5**: remap mặc định `drop_on_error = false` → dòng log hỏng có thể vào ClickHouse với `ts = 1970`, mất dấu – chờ người dùng chạy lệnh kiểm tra.
+
+### Phiên 18 (2026-12-03 15:58): Giải thích mốc 5 theo "điểm neo kiến thức"
+- Người dùng thấy phần tối ưu / tinh chỉnh alert ở `docs/08` khó hiểu vì chưa đủ điểm neo.
+- Tạo `docs/09-giai-thich-moc5-de-hieu.md`: mỗi phần bắt đầu từ điểm neo đã có (phép thử Lỗi #4, 3 alert, dashboard, MySQL index, retention Kafka 24h), hình ảnh đời thường, ví dụ bằng số liệu project; trọng tâm phần alert: 3 "đồng hồ" (cửa sổ dữ liệu / chu kỳ / `for`), báo nhầm vs bỏ sót, mức nền & p99, severity, độ tươi dữ liệu, No data/Error, provisioning contact point. Có câu hỏi tự kiểm tra + bảng thuật ngữ.
+- Sửa ghi chú sai trong `clickhouse/bench/01-...sql`: pipeline demo ~7 log/giây (không phải ~30).
+
+### Phiên 19 (2026-12-03 17:32): Hoãn benchmark, chuẩn bị B (buffering) và C (retention Kafka)
+- Người dùng **tạm hoãn benchmark 10 triệu dòng** (ước tính ~1 GB chưa nén, 150–300 MB sau nén; chưa chắc dung lượng đĩa). Phương án nhẹ khi quay lại: 1 triệu dòng.
+- B: viết lại `vector/out-kafka.toml` (bản cũ lưu `docs/_archive/moc5-truoc-toi-uu/`): transform `slim_for_kafka` xóa `file`/`source_type`/`timestamp`; `compression = "lz4"`; `linger.ms = 1000`; disk buffer 256 MB `when_full = block`. **Chưa áp dụng** – phải đo "trước" bằng `scripts/measure-kafka.ps1` rồi mới restart vector-agent.
+- C: `kafka-init` thêm `--alter retention.bytes=536870912,segment.bytes=67108864`.
+- **Quyết định 29:** đặt transform xóa trường ở `out-kafka.toml` (không ở `collect.toml`) để chế độ direct không bị ảnh hưởng.
+- **Quyết định 30:** thêm `linger.ms = 1000`. Lý do: lưu lượng ~7 log/giây, gửi ngay thì mỗi lô 1–2 message → nén lz4 gần như vô ích. Đánh đổi: trễ thêm ≤ 1 giây.
+- **Quyết định 31:** `segment.bytes = 64 MB` đi kèm `retention.bytes`. Lý do: Kafka chỉ xóa segment đã đóng; segment mặc định 1 GB lớn hơn giới hạn 512 MB → giới hạn không có tác dụng.
+- Script mới `scripts/measure-kafka.ps1`: đo message/giây, byte trên đĩa/message (nén), JSON trung bình/message (xóa trường).
+
+### Phiên 20 (2026-12-04 14:47): Đo B lần 1 – mốc "trước" bị nhiễm
+- Người dùng chạy `measure-kafka.ps1` → validate → `restart vector-agent` → đo lại. Kết quả 2 lần gần như trùng: 7,24 msg/s; 139,9 vs 140,1 byte trên đĩa/message; 254,9 vs 254,6 ký tự JSON.
+- Phân tích: message mẫu của lần "trước" đã KHÔNG còn `file`/`source_type`/`timestamp` (Phiên 13 thì có) → vector-agent đã nạp cấu hình mới trước khi đo (container tự khởi động lại khi Docker/máy khởi động lại sau lúc sửa file 2026-12-03 17:32). → Cột "Trước" không hợp lệ; cột "Sau" hợp lệ (140 byte/message trên đĩa so với 255 ký tự JSON → nén đang hoạt động).
+- Sửa quy trình: tạo `vector/out-kafka.baseline.toml` (bản cũ) + công tắc `VECTOR_AGENT_OUT` trong compose để chạy lại bản cũ khi cần đo/demo.
+- **Quyết định 32:** giữ bản cấu hình "trước tối ưu" thành file chạy được + công tắc biến môi trường. Lý do: đo trước/sau lặp lại được bất cứ lúc nào, demo trực tiếp cho sếp; không phụ thuộc việc "đo trước khi lỡ restart".
+- Chưa thấy kết quả `docker compose up -d kafka-init` (mục C).
+
+### Phiên 21 (2026-12-04 14:59): Đo lại B – có số liệu trước/sau ✅
+- Chạy tạm bản cũ bằng `VECTOR_AGENT_OUT=out-kafka.baseline.toml` (message mẫu có đủ `file`/`source_type`/`timestamp` → đúng bản cũ), đo 303 giây, rồi trả về bản tối ưu.
+- Kết quả (cùng ~7,2 msg/s): JSON/message 358,7 → 254,6 ký tự (**−29%**); **byte trên đĩa Kafka/message 438,5 → 140,1 (−68%, nhỏ hơn 3,1 lần)**; ước tính Kafka giữ 24h ≈ 274 MB → 88 MB.
+- Nhận xét đáng đưa vào tài liệu: trước tối ưu byte trên đĩa > JSON (phần đầu bản ghi tính cho từng message vì lô chỉ 1–2 message); sau tối ưu gom ~7 message/lô + lz4 → nhỏ hơn JSON nhiều. Không tách riêng được đóng góp của từng thay đổi (đổi cùng lúc).
+- `kafka-init` đã chạy lại (Exited) khi `up -d` → mục C có thể đã áp dụng, **chờ xác nhận bằng `--describe`**.
+
+### Phiên 22 (2026-12-04 15:02): Xác nhận B, C; bắt đầu D
+- vector-agent đã về bản tối ưu (message không còn 3 trường thừa). ✅
+- C xác nhận bằng `kafka-configs.sh --describe`: `retention.bytes=536870912`, `segment.bytes=67108864`; output cho thấy mặc định Kafka `log.retention.bytes=-1`, `log.segment.bytes=1 GB` → khớp lý do cấu hình (Quyết định #31). ✅
+- D bước 1: tạo `clickhouse/alert/01-do-muc-nen.sql` đo mức nền 6 giờ (5xx, ERROR app, p95 độ trễ, lưu lượng, độ tươi) để đặt ngưỡng bằng số liệu.
+
+### Phiên 23 (2026-12-04 15:04): Mức nền + bộ alert tinh chỉnh
+- Đo mức nền (34 phút): 5xx nginx 5,13–5,15%, phút ít nhất 59 request; ERROR app-order 5–10/phút, app-payment 12–20/phút; p95 độ trễ nginx luôn 0 ms (dự đoán đúng), app 150–1.550 ms (do log ERROR); lưu lượng 346–435 log/phút; độ tươi 4 giây.
+- Viết lại `grafana/provisioning/alerting/alert-rules.yaml` (bản cũ lưu `docs/_archive/moc5-truoc-toi-uu/`): 6 rule = 3 loại × (warning, critical); `deleteRules` xóa 3 rule cũ.
+- **Quyết định 33:** tỉ lệ 5xx chỉ tính khi ≥ 20 request/phút (chống báo nhầm khi ít request).
+- **Quyết định 34:** alert ERROR app đổi từ ngưỡng tuyệt đối 30/phút sang tỉ lệ % (không phụ thuộc lưu lượng, công bằng giữa các app có mức nền khác nhau).
+- **Quyết định 35:** thay rule "Không có log" bằng **độ tươi theo từng service** (bắt cả chậm lẫn chết, cả 1 service lẫn toàn bộ pipeline).
+- **Quyết định 36:** chỉ rule độ tươi critical xử lý No data / Error = Alerting; các rule khác = OK → 1 sự cố chỉ sinh 1 cảnh báo.
+- **Quyết định 37:** không thêm alert độ trễ p95: nginx demo luôn 0 ms; độ trễ app chỉ cao khi có ERROR → trùng alert ERROR.
+- Chờ: `docker compose restart grafana` + kiểm thử 5 kịch bản (docs/08 D.5).
+
+### Phiên 24 (2026-12-04 15:31): D xong, rà soát mốc 5
+- Người dùng xác nhận bộ 6 rule hoạt động đúng qua kiểm thử. D ✅. D.6 (contact point bằng file) **tạm hoãn**.
+- Kiến thức mới: rule nạp từ file bị khóa trên giao diện kể cả Admin (provisioned = nguồn sự thật là file, chống configuration drift) → ghi `docs/08` D.4b, ghi chú ý #14.
+- Gặp chặn khi chạy `simulate-5xx.ps1` trực tiếp (thiếu `.\`, Execution Policy) → dùng `powershell -ExecutionPolicy Bypass -File ...`; so sánh với PATH/`chmod +x` của Linux → ghi chú ý #15.
+- Rà soát mốc 5: B ✅, C ✅ (retention Kafka), D ✅. **Còn thiếu:** A (query performance + TTL ClickHouse – đều là yêu cầu trực tiếp của đề) và E (tài liệu hoàn chỉnh).
+
+### Phiên 25 (2026-12-04 15:50): Chuẩn bị hạng mục A (query performance + TTL ClickHouse)
+- Benchmark giảm còn **1 triệu dòng** (ts cách 300 ms → vẫn trải ~3,5 ngày).
+- Viết `clickhouse/migrate/01-chuyen-sang-v2.sql`, `99-quay-lui-v1.sql`, `scripts/migrate-v2.ps1` (kiểm tra trạng thái → dừng Vector ghi ClickHouse → SQL → luôn bật lại Vector → kiểm tra ORDER BY + số dòng).
+- `clickhouse/init/01-schema.sql` đổi sang v2 + bảng tổng hợp + MV (cho lần dựng mới); v1 lưu `docs/_archive/moc5-truoc-toi-uu/01-schema-v1.sql`.
+- **Quyết định 38:** chuyển bảng bằng `EXCHANGE TABLES` (hoán đổi tên nguyên tử) → Vector/Grafana/alert không phải sửa tên bảng; giữ bảng cũ `logs_v1_old` để quay lui.
+- **Quyết định 39:** tạm dừng Vector ghi ClickHouse trong lúc chuyển (log dồn trong Kafka – đã kiểm chứng Lỗi #4) → không mất, không trùng; tạo MV **sau** khi đổi tên rồi nạp bù lịch sử (tránh rủi ro MV gắn với tên bảng cũ).
+- Dự đoán ghi trước: v2 có thể đọc ngang/nhiều hơn v1 ở query **chỉ lọc thời gian** (đánh đổi của ORDER BY) → bù bằng MV.
+
+### Phiên 26 (2026-12-04 15:56): Benchmark xong + chuyển bảng thật sang v2 ✅
+- Benchmark 1 triệu dòng: dung lượng v1 22,36 MiB → v2 12,20 MiB (−45%); cột `ts` ÷10 (Delta), `level` ÷208 (LowCardinality + sắp xếp); EXPLAIN lọc service+level: v1 123/123 granule → v2 **5/125** (−96%).
+- Query: v2 **thua** ở query chỉ lọc thời gian (Q1 66k vs 17k dòng; Q2 17k vs 576) – đúng dự đoán (đánh đổi ORDER BY); MV đọc 7,7k dòng (ít hơn cả v1). Q4 ngang nhau do `LIMIT` + đọc theo thứ tự ts. Q5 skip index vô tác dụng vì từ `timeout` quá phổ biến. File 02 mới chạy 1 lần (thời gian ms không dùng để kết luận).
+- `DROP DATABASE bench` đã chạy.
+- `migrate-v2.ps1` **thành công**: 207.249 dòng chép đủ; `logs.logs` = v2 (ORDER BY service, level, ts; partition theo ngày; TTL 7 ngày); bảng tổng hợp nạp bù khớp 207.249; bảng cũ `logs_v1_old` giữ để quay lui.
+- **Quyết định 40:** giữ v2 dù thua ở query chỉ lọc thời gian; chuyển panel 1–3 dashboard sang `logs.logs_per_minute` (bản cũ lưu `docs/_archive/moc5-truoc-toi-uu/`). Panel 4 (log lỗi chi tiết) vẫn đọc log thô.
+- ✅ Xác nhận 16:00: dashboard đủ 4 panel, dữ liệu realtime (panel 1–3 đọc MV); log mới vào bảng v2 (2 phút: app-order 235, app-payment 235, nginx 381 – khớp lưu lượng bình thường). **Phần kỹ thuật mốc 5 hoàn tất.**
 
 ---
 

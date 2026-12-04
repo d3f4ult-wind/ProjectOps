@@ -1,12 +1,40 @@
 # =====================================================================
-# out-kafka.toml - SINK cho CHẾ ĐỘ KAFKA (mốc 4): agent đẩy log vào Kafka
+# out-kafka.toml - SINK cho CHẾ ĐỘ KAFKA: agent đẩy log vào Kafka
 # Ghép với collect.toml. Dùng bởi container "vector-agent" (profile kafka).
 # Vai trò "agent" = chạy gần service, thu log, đẩy đi càng nhanh càng tốt.
+# ---------------------------------------------------------------------
+# MỐC 5 – TỐI ƯU (2026-12-03), bản trước tối ưu lưu ở:
+#   docs/_archive/moc5-truoc-toi-uu/out-kafka.toml
+# Ba thay đổi (giải thích dễ hiểu: docs/09 Phần 3; cách đo: docs/08 mục B):
+#   (1) Xóa trường thừa trước khi gửi           -> message nhỏ hơn
+#   (2) Nén lz4 + chờ gom lô lâu hơn (linger)    -> ít byte trên mạng / trên đĩa Kafka
+#   (3) Bộ đệm trên ĐĨA thay vì RAM (disk buffer) -> Kafka chết + agent khởi động lại không mất log
 # =====================================================================
 
+# ---------------------------------------------------------------------
+# (1) TRANSFORM "slim_for_kafka": bỏ các trường Vector tự thêm mà phía sau không dùng
+# ---------------------------------------------------------------------
+# Quan sát thực tế (Phiên 13): message trong Kafka còn "file", "source_type", "timestamp".
+#   - file        : đường dẫn file log (chỉ có ích khi gỡ lỗi Vector)
+#   - source_type : luôn là "file"
+#   - timestamp   : giờ Vector ĐỌC dòng log (đã có "ts" = giờ PHÁT SINH log, chính xác hơn)
+# ClickHouse vốn bỏ qua 3 trường này (skip_unknown_fields) -> gửi đi chỉ tốn băng thông.
+# Đặt ở file này (không đặt trong collect.toml) để chế độ direct không bị ảnh hưởng.
+[transforms.slim_for_kafka]
+type = "remap"
+inputs = ["parse_nginx", "parse_app"]          # nhận từ 2 transform của collect.toml
+source = '''
+  del(.file)
+  del(.source_type)
+  del(.timestamp)
+'''
+
+# ---------------------------------------------------------------------
+# SINK đẩy vào Kafka
+# ---------------------------------------------------------------------
 [sinks.kafka]
 type = "kafka"
-inputs = ["parse_nginx", "parse_app"]
+inputs = ["slim_for_kafka"]       # (đổi từ ["parse_nginx", "parse_app"]) -> nhận log đã bỏ trường thừa
 # Địa chỉ broker: listener INTERNAL dành cho các container (xem docker-compose.yml)
 bootstrap_servers = "kafka:9092"
 topic = "logs"                    # topic do container kafka-init tạo sẵn (3 partition)
@@ -19,4 +47,20 @@ key_field = "service"
 # Mỗi message là 1 object JSON (đã chuẩn hóa: ts, service, level, message, ...)
 encoding.codec = "json"
 
-# Ngày 5 (tối ưu) sẽ bật nén: compression = "lz4" và disk buffer.
+# (2a) NÉN: Kafka nén theo TỪNG LÔ (batch) message, không nén từng message riêng.
+#      lz4 = nén/giải nén rất nhanh, tốn ít CPU (phù hợp log). Lựa chọn khác: zstd (nén chặt hơn), gzip, snappy.
+compression = "lz4"
+
+# (2b) GOM LÔ LÂU HƠN: lô càng to thì nén càng hiệu quả (nhiều dòng giống nhau trong 1 lô).
+#      Pipeline demo chỉ ~7 log/giây -> nếu gửi gần như ngay lập tức thì mỗi lô chỉ 1–2 message, nén gần như vô ích.
+#      linger.ms = 1000: thư viện librdkafka (Vector dùng để nói chuyện với Kafka) chờ tối đa 1 giây để gom lô.
+#      ĐÁNH ĐỔI: log đến Kafka chậm thêm tối đa ~1 giây (chấp nhận được với log; không hợp với giao dịch tiền).
+librdkafka_options = { "linger.ms" = "1000" }
+
+# (3) BỘ ĐỆM TRÊN ĐĨA: khi Kafka chết/chậm, log chờ trong file trên đĩa (data_dir = volume vector_data)
+#     thay vì trong RAM -> container vector-agent khởi động lại vẫn còn.
+#     max_size: dung lượng tối đa (byte). Vector yêu cầu disk buffer TỐI THIỂU 268435488 byte (~256 MB).
+#     when_full = "block": đầy thì DỪNG nhận thêm (backpressure) thay vì vứt bỏ log mới (drop_newest).
+buffer.type = "disk"
+buffer.max_size = 268435488
+buffer.when_full = "block"

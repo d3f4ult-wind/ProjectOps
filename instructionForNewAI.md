@@ -41,6 +41,7 @@ Mức 5 của 2 nhiệm vụ phụ đều yêu cầu **áp dụng vào hệ th�
 - **Comment code/config bằng tiếng Việt, thật chi tiết, mọi chỗ có thể** – để "đọc đến đâu hiểu đến đó", hướng tới bàn giao cho người sau.
 - Muốn **hiểu bản chất** từng công cụ (không chỉ "nối ống" cho chạy) – xem "Nguyên tắc số 0" trong `docs/ghi-chu-viet-tai-lieu.md`.
 - Muốn **link tài liệu official (tiếng Anh)** kèm theo kiến thức để tự kiểm tra, vì dịch sang tiếng Việt không sát nghĩa 100%.
+- Học tốt nhất qua **"điểm neo kiến thức"**: giải thích khái niệm mới bắt đầu từ thứ người dùng ĐÃ làm trong project (dashboard, 3 alert, phép thử tắt ClickHouse, kiến thức MySQL) + hình ảnh đời thường, rồi mới tới thuật ngữ. Mẫu: `docs/09`.
 - Muốn mọi tiến độ, quyết định, lỗi đều được **ghi lại** (nhật ký, sổ lỗi) – kể cả khi chưa chạy thành công.
 - Người dùng **tự chạy lệnh Docker** trên máy và dán kết quả lên; AI đọc kết quả, phân tích, cập nhật tài liệu.
 
@@ -68,13 +69,15 @@ Mức 5 của 2 nhiệm vụ phụ đều yêu cầu **áp dụng vào hệ th�
 | Mốc 3 điểm (chế độ `direct`) | ✅ | Đã commit `42de683`. **Chưa** `git tag moc-3diem`, **chưa** có screenshot (`docs/images/` chưa tạo) |
 | Kafka (chế độ `kafka`) | ✅ | Đã kiểm chứng Kafka giữ log khi ClickHouse chết (Lỗi #4, có số liệu LAG) |
 | Alert cơ bản (mốc 4) | ✅ | 3 rule + Telegram hoạt động (2026-12-03). Rule: `grafana/provisioning/alerting/alert-rules.yaml`. Chưa có screenshot, chưa rõ đã gắn tag |
-| **Mốc 5 – Ngày 5: tối ưu + Network N1–N5 + Linux L1–L2** | 🔄 **ĐANG LÀM** | Kế hoạch `docs/08-moc5-toi-uu.md` (A–E). Bước hiện tại: chạy benchmark ClickHouse (mục A.4) |
+| **Mốc 5 – kỹ thuật ✅ (2026-12-04); còn tài liệu + Network/Linux** | 🔄 | Kế hoạch `docs/08-moc5-toi-uu.md` (A–E). A (benchmark) **tạm hoãn** vì lo dung lượng đĩa. B ✅ xong (−68% byte/message trên Kafka). C ✅. D ✅ (6 rule tinh chỉnh, kiểm thử OK; D.6 contact point bằng file tạm hoãn). A ✅ (benchmark xong; `logs.logs` đã là v2 có TTL 7 ngày; bảng cũ `logs.logs_v1_old` còn giữ để quay lui; dashboard panel 1–3 đọc `logs.logs_per_minute`). **Còn: E** (tài liệu) + việc Network/Linux (docs/00 mục 4b). Tùy chọn: D.6 contact point bằng file |
 | Ngày 6: tinh chỉnh alert + Network N6 + Linux L3 | ⏳ | |
 | Ngày 7: tài liệu hoàn chỉnh, tập demo | ⏳ | |
 
 - Chế độ đang bật trong `.env`: **`COMPOSE_PROFILES=kafka`**.
 - Đánh số đang dùng: **Phiên 16** (nhật ký) · **Quyết định #28** · **Lỗi #4** · **Ý #13** (ghi chú tài liệu). Số mới tiếp theo: Phiên 17, Quyết định #29, Lỗi #5, Ý #14.
-- Người dùng đã bắt đầu viết tài liệu cuối: `docs/document.txt`, `Document_ProjectOps.docx` (của người dùng, không tự ý sửa).
+- Người dùng đã bắt đầu viết tài liệu cuối: `docs/document.txt`, `Document_ProjectOps.docx` (của người dùng, không tự ý sửa). Nhận xét gần nhất: `docs/review-document-2026-12-03.md`.
+- Đánh số mới nhất: Phiên 26, Quyết định #40, Ý #17 (đã dùng).
+- File provisioning alert KHÔNG được chứa ký tự đô-la (Grafana có thể hiểu là biến môi trường) → annotation viết chữ thường, không dùng template. Ứng viên Lỗi #5 (parse lỗi → ts=1970) đang chờ người dùng kiểm tra.
 
 ---
 
@@ -124,6 +127,7 @@ nginx, app-order, app-payment (ghi file log JSON vào volume) ← traffic-gen g�
 | `docs/06-ban-chat-kafka.md` | Bản chất Kafka + link official 3.9 |
 | `docs/07-ban-chat-clickhouse.md` | Bản chất ClickHouse + link official |
 | `docs/08-moc5-toi-uu.md` | **Mốc 5 đang làm**: hạng mục A–E, cách đo, kết quả |
+| `docs/09-giai-thich-moc5-de-hieu.md` | Giải thích mốc 5 theo "điểm neo kiến thức" (người dùng thấy docs/08 khó hiểu) |
 | `docs/01-kien-thuc-nen.md` | Kiến thức nền nhập môn (Ngày 1) |
 | `docs/_archive/` | File cũ đã thay thế, không cần đọc |
 

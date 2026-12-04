@@ -72,6 +72,12 @@
 
 | 13 | ⭐ **2 nhiệm vụ phụ cần ÁP DỤNG, không chỉ "đã gặp"**: danh sách việc Network (N1–N7) và Linux (L1–L5) + bảng kiến thức đã dùng | Chương "Kiến thức Linux/Network áp dụng" | `docs/00` mục 4b |
 
+| 14 | **Rule alert nạp từ file bị khóa trên giao diện kể cả Admin**: nguồn sự thật là file trong Git; sửa trên giao diện sẽ bị ghi đè khi khởi động lại (configuration drift) → sửa file + restart. Dashboard khác vì có `allowUiUpdates: true` | Grafana / Provisioning / IaC | `docs/08` D.4b |
+| 15 | **PowerShell vs Linux khi chạy script**: phải gõ `.\script.ps1` (≈ `./script.sh`, thư mục hiện tại không nằm trong PATH); Execution Policy chặn `.ps1` (≈ thiếu quyền thực thi `chmod +x`); `-ExecutionPolicy Bypass` chỉ áp dụng cho 1 lần chạy | Kiến thức Linux áp dụng (Ch.10.2) | Hỏi đáp 2026-12-04 |
+
+| 16 | ⭐ **Tối ưu = chọn đánh đổi, không phải thắng mọi query.** v2 thắng dung lượng (−45%) và lọc service/level (granule −96%), nhưng thua ở query chỉ lọc thời gian (Q1 ×4 dòng) → bù bằng MV. Trình bày cả chỗ thua + lý do = thể hiện hiểu bản chất | Ch.8 Tối ưu | `docs/08` A.5 |
+| 17 | **Bẫy đo lường:** (a) `LIMIT` + đọc theo thứ tự `ts` che hiệu quả chỉ mục (Q4) → đo chỉ mục bằng `count()`/EXPLAIN; (b) skip index vô dụng với từ phổ biến (Q5); (c) thời gian ms trên dữ liệu nhỏ không đáng tin → dùng dòng/byte đọc | Ch.8 Phương pháp đo | `docs/08` A.5 mục 4 |
+
 ## Ý tưởng mở rộng (chưa làm, cân nhắc nếu còn thời gian)
 - Thêm nguồn log sinh động: syslog hệ thống, log SSH (`auth.log`), log firewall (UFW/iptables), slow query database → thêm kiến thức Linux/Network và alert "dò mật khẩu SSH".
 - Viết unit test cho VRL (`vector test`) → điểm cộng mức 5.

@@ -3,14 +3,15 @@
 -- ---------------------------------------------------------------------
 -- Mục đích: so sánh CÔNG BẰNG bảng v1 (chưa tối ưu, giống logs.logs hiện tại)
 --           và bảng v2 (đã tối ưu) trên CÙNG một bộ dữ liệu lớn.
--- Vì sao dữ liệu giả? Pipeline demo chỉ sinh ~30 log/giây → vài trăm nghìn dòng,
---           quá ít để thấy khác biệt. Ở đây sinh 10 triệu dòng giả bằng hàm numbers()
---           của ClickHouse, trải đều ≈ 3,5 ngày gần nhất (~33 dòng/giây).
+-- Vì sao dữ liệu giả? Pipeline demo chỉ sinh ~7 log/giây (nginx ~3,3 + 2 app × 2) → vài trăm nghìn dòng,
+--           quá ít để thấy khác biệt. Ở đây sinh 1 TRIỆU dòng giả bằng hàm numbers()
+--           của ClickHouse, trải đều ≈ 3,5 ngày gần nhất (1 dòng mỗi 0,3 giây).
+--           (Ban đầu định 10 triệu dòng ~1 GB chưa nén; giảm còn 1 triệu (~100 MB) vì lo dung lượng đĩa.)
 -- An toàn: dùng database RIÊNG "bench" → KHÔNG đụng tới logs.logs đang chạy.
 --           Xóa sạch khi xong: DROP DATABASE bench;
 -- Cách chạy (PowerShell, tại E:\ProjectOps):
 --   powershell -ExecutionPolicy Bypass -File .\scripts\ch-sql.ps1 -File clickhouse/bench/01-tao-bang-va-du-lieu.sql
--- Thời gian dự kiến: 1–3 phút. Máy yếu: giảm 10000000 xuống 5000000 ở bước 4.
+-- Thời gian dự kiến: dưới 1 phút. Muốn kết quả rõ hơn và đủ đĩa: tăng 1000000 ở bước 4 (và giảm 300 tương ứng).
 -- Tài liệu: docs/08-moc5-toi-uu.md mục A; kiến thức: docs/07.
 -- =====================================================================
 
@@ -19,7 +20,7 @@ DROP DATABASE IF EXISTS bench;
 CREATE DATABASE bench;
 
 -- ---------------------------------------------------------------------
--- Bước 1: bảng v1 = GIỐNG HỆT schema logs.logs hiện tại (clickhouse/init/01-schema.sql)
+-- Bước 1: bảng v1 = GIỐNG HỆT schema logs.logs trước tối ưu (docs/_archive/moc5-truoc-toi-uu/01-schema-v1.sql)
 -- ---------------------------------------------------------------------
 CREATE TABLE bench.logs_v1
 (
@@ -103,13 +104,13 @@ FROM bench.logs_v2
 GROUP BY minute, service, level;
 
 -- ---------------------------------------------------------------------
--- Bước 4: sinh 10 triệu dòng giả vào v1
+-- Bước 4: sinh 1 triệu dòng giả vào v1
 -- numbers(N): bảng ảo gồm các số 0..N-1 → mỗi số tạo 1 dòng log.
--- ts lùi dần 30 ms mỗi dòng → 10 triệu dòng trải đều ≈ 3,5 ngày tính đến hiện tại.
+-- ts lùi dần 300 ms mỗi dòng → 1 triệu dòng trải đều ≈ 3,5 ngày tính đến hiện tại.
 -- ---------------------------------------------------------------------
 INSERT INTO bench.logs_v1
 SELECT
-    now64(3) - toIntervalMillisecond(number * 30)                                   AS ts,
+    now64(3) - toIntervalMillisecond(number * 300)                                  AS ts,
     ['nginx', 'app-order', 'app-payment', 'app-inventory', 'app-user'][number % 5 + 1] AS service,
     multiIf(rand(1) % 100 < 5, 'ERROR', rand(2) % 100 < 15, 'WARN', 'INFO')        AS level,
     'vector-agent-01'                                                               AS host,
@@ -121,7 +122,7 @@ SELECT
     if(service = 'nginx', ['/', '/api/orders', '/admin', '/notfound', '/error'][rand(7) % 5 + 1], '') AS path,
     toFloat32(rand(8) % 2000) / 10                                                  AS latency_ms,
     if(service = 'nginx', concat('172.18.0.', toString(rand(9) % 20 + 2)), '')      AS client_ip
-FROM numbers(10000000);
+FROM numbers(1000000);
 
 -- ---------------------------------------------------------------------
 -- Bước 5: chép SANG v2 (cùng dữ liệu) → MV tự tính bảng logs_per_minute

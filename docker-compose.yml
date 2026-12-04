@@ -266,12 +266,23 @@ services:
     # --if-not-exists: chạy lại nhiều lần không lỗi
     # --partitions 3   : chia 3 phần để đọc/ghi song song (mỗi service 1 partition theo key)
     # retention.ms     : Kafka giữ message 24 giờ (86400000 ms) kể cả khi đã đọc -> đọc lại được
+    # retention.bytes  : (mốc 5) đồng thời giới hạn 512 MB mỗi partition – điều kiện nào tới trước thì xóa
     command:
       - |
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 \
           --create --if-not-exists --topic logs \
           --partitions 3 --replication-factor 1 \
           --config retention.ms=86400000
+        # MỐC 5 (2026-12-03): giới hạn thêm theo DUNG LƯỢNG – 512 MB mỗi partition (x3 partition = 1,5 GB).
+        # Partition nào vượt mức thì Kafka xóa segment cũ nhất, dù chưa đủ 24 giờ -> "cầu chì" chống đầy ổ đĩa
+        # khi ClickHouse chết lâu. Dùng --alter (không dùng --create) để áp dụng được cho topic ĐÃ tồn tại;
+        # chạy lại nhiều lần không lỗi.
+        # segment.bytes=64 MB: Kafka chỉ xóa NGUYÊN segment đã đóng, không xóa segment đang ghi.
+        #   Mặc định 1 segment = 1 GB > giới hạn 512 MB -> giới hạn gần như vô tác dụng.
+        #   Segment nhỏ (64 MB) -> Kafka dọn theo từng phần nhỏ, giới hạn dung lượng có hiệu lực thật.
+        /opt/kafka/bin/kafka-configs.sh --bootstrap-server kafka:9092 \
+          --entity-type topics --entity-name logs \
+          --alter --add-config retention.bytes=536870912,segment.bytes=67108864
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe --topic logs
     depends_on:
       kafka:
@@ -284,7 +295,10 @@ services:
   vector-agent:
     image: timberio/vector:0.46.1-alpine
     profiles: ["kafka"]
-    command: ["--config", "/etc/vector/collect.toml", "--config", "/etc/vector/out-kafka.toml"]
+    # File sink chọn bằng biến VECTOR_AGENT_OUT (mặc định out-kafka.toml = bản đã tối ưu mốc 5).
+    # Đo so sánh với bản cũ: $env:VECTOR_AGENT_OUT = "out-kafka.baseline.toml"; docker compose up -d vector-agent
+    # "${BIEN:-mặc định}": lấy biến môi trường, không có thì dùng giá trị sau dấu :-
+    command: ["--config", "/etc/vector/collect.toml", "--config", "/etc/vector/${VECTOR_AGENT_OUT:-out-kafka.toml}"]
     ports:
       - "8686:8686"     # cùng cổng với "vector" direct (2 chế độ không chạy cùng lúc)
     volumes:

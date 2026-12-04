@@ -122,13 +122,14 @@
           },
           "pluginVersion": "4.24.0",
           "queryType": "timeseries",
-          "rawSql": "SELECT $__timeInterval(ts) AS time, service, count() AS logs\r\nFROM logs.logs\r\nWHERE $__timeFilter(ts)\r\nGROUP BY time, service\r\nORDER BY time\r\n",
+          "rawSql": "SELECT $__timeInterval(minute) AS time, service, sum(logs) AS logs\nFROM logs.logs_per_minute\nWHERE $__timeFilter(minute)\nGROUP BY time, service\nORDER BY time",
           "refId": "Số log theo service"
         }
       ],
       "title": "Số log theo service",
       "type": "timeseries",
-      "interval": "1m"
+      "interval": "1m",
+      "description": "Mốc 5: đọc bảng tổng hợp logs.logs_per_minute (Materialized View) thay vì log thô – benchmark 2026-12-04: đọc ít dòng hơn cả bảng v1. Dùng sum() vì SummingMergeTree chỉ cộng dồn khi merge nền."
     },
     {
       "datasource": {
@@ -231,13 +232,14 @@
           },
           "pluginVersion": "4.24.0",
           "queryType": "timeseries",
-          "rawSql": "SELECT $__timeInterval(ts) AS time,\r\n       countIf(status >= 500) * 100.0 / count() AS error_rate_pct\r\nFROM logs.logs\r\nWHERE $__timeFilter(ts) AND service = 'nginx'\r\nGROUP BY time\r\nORDER BY time\r\n",
+          "rawSql": "SELECT $__timeInterval(minute) AS time,\n       sum(errors_5xx) * 100.0 / sum(logs) AS error_rate_pct\nFROM logs.logs_per_minute\nWHERE $__timeFilter(minute) AND service = 'nginx'\nGROUP BY time\nORDER BY time",
           "refId": "A"
         }
       ],
       "title": "Tỉ lệ lỗi 5xx của nginx",
       "type": "timeseries",
-      "interval": "1m"
+      "interval": "1m",
+      "description": "Mốc 5: đọc bảng tổng hợp logs.logs_per_minute (Materialized View) thay vì log thô – benchmark 2026-12-04: đọc ít dòng hơn cả bảng v1. Dùng sum() vì SummingMergeTree chỉ cộng dồn khi merge nền."
     },
     {
       "datasource": {
@@ -309,12 +311,13 @@
           },
           "pluginVersion": "4.24.0",
           "queryType": "table",
-          "rawSql": "SELECT level, count() AS logs\r\nFROM logs.logs\r\nWHERE $__timeFilter(ts)\r\nGROUP BY level",
+          "rawSql": "SELECT level, sum(logs) AS logs\nFROM logs.logs_per_minute\nWHERE $__timeFilter(minute)\nGROUP BY level",
           "refId": "A"
         }
       ],
       "title": "Số log theo mức",
-      "type": "piechart"
+      "type": "piechart",
+      "description": "Mốc 5: đọc bảng tổng hợp logs.logs_per_minute (Materialized View) thay vì log thô – benchmark 2026-12-04: đọc ít dòng hơn cả bảng v1. Dùng sum() vì SummingMergeTree chỉ cộng dồn khi merge nền."
     },
     {
       "datasource": {
@@ -416,5 +419,5 @@
   "title": "ProjectOps – Log Overview",
   "uid": "projectops-log-overview",
   "refresh": "30s",
-  "description": "Dashboard mốc 3: log từ nginx, app-order, app-payment qua Vector vào ClickHouse. Nguồn: gộp 4 dashboard 1-panel export ngày 2026-11-30."
+  "description": "Dashboard mốc 3: log từ nginx, app-order, app-payment qua Vector vào ClickHouse. Nguồn: gộp 4 dashboard 1-panel export ngày 2026-11-30. | 2026-12-04: panel 1–3 chuyển sang bảng tổng hợp theo phút; panel 4 vẫn đọc log thô."
 }

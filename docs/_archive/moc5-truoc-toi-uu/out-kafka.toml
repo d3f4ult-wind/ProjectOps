@@ -1,0 +1,22 @@
+# =====================================================================
+# out-kafka.toml - SINK cho CHẾ ĐỘ KAFKA (mốc 4): agent đẩy log vào Kafka
+# Ghép với collect.toml. Dùng bởi container "vector-agent" (profile kafka).
+# Vai trò "agent" = chạy gần service, thu log, đẩy đi càng nhanh càng tốt.
+# =====================================================================
+
+[sinks.kafka]
+type = "kafka"
+inputs = ["parse_nginx", "parse_app"]
+# Địa chỉ broker: listener INTERNAL dành cho các container (xem docker-compose.yml)
+bootstrap_servers = "kafka:9092"
+topic = "logs"                    # topic do container kafka-init tạo sẵn (3 partition)
+
+# Key của message = tên service.
+# Kafka chia message vào partition theo hash(key) -> mọi log của 1 service vào CÙNG
+# 1 partition -> giữ đúng THỨ TỰ log của service đó (Kafka chỉ đảm bảo thứ tự trong 1 partition).
+key_field = "service"
+
+# Mỗi message là 1 object JSON (đã chuẩn hóa: ts, service, level, message, ...)
+encoding.codec = "json"
+
+# Ngày 5 (tối ưu) sẽ bật nén: compression = "lz4" và disk buffer.

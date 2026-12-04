@@ -1,0 +1,32 @@
+# =====================================================================
+# out-kafka.baseline.toml - BẢN TRƯỚC TỐI ƯU (mốc 4), CHỈ DÙNG ĐỂ ĐO SO SÁNH
+# ---------------------------------------------------------------------
+# Không nén, không xóa trường thừa, bộ đệm RAM mặc định.
+# Bật tạm: đặt biến môi trường VECTOR_AGENT_OUT = out-kafka.baseline.toml rồi chạy lại vector-agent.
+#   Lệnh PowerShell cụ thể: xem docs/08 mục B.3 (KHÔNG chép lệnh vào đây: lệnh PowerShell có
+#   ký tự đô-la, mà Vector thay biến môi trường cả trong comment -> lỗi, xem Lỗi #2).
+# Lý do có file này: xem nhật ký Phiên 20 (lần đo "trước" bị nhiễm do container đã nạp cấu hình mới).
+# =====================================================================
+
+# =====================================================================
+# out-kafka.toml - SINK cho CHẾ ĐỘ KAFKA (mốc 4): agent đẩy log vào Kafka
+# Ghép với collect.toml. Dùng bởi container "vector-agent" (profile kafka).
+# Vai trò "agent" = chạy gần service, thu log, đẩy đi càng nhanh càng tốt.
+# =====================================================================
+
+[sinks.kafka]
+type = "kafka"
+inputs = ["parse_nginx", "parse_app"]
+# Địa chỉ broker: listener INTERNAL dành cho các container (xem docker-compose.yml)
+bootstrap_servers = "kafka:9092"
+topic = "logs"                    # topic do container kafka-init tạo sẵn (3 partition)
+
+# Key của message = tên service.
+# Kafka chia message vào partition theo hash(key) -> mọi log của 1 service vào CÙNG
+# 1 partition -> giữ đúng THỨ TỰ log của service đó (Kafka chỉ đảm bảo thứ tự trong 1 partition).
+key_field = "service"
+
+# Mỗi message là 1 object JSON (đã chuẩn hóa: ts, service, level, message, ...)
+encoding.codec = "json"
+
+# Ngày 5 (tối ưu) sẽ bật nén: compression = "lz4" và disk buffer.

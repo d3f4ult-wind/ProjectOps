@@ -113,12 +113,16 @@ ProjectOps/
 │   ├── 06-ban-chat-kafka.md   ← ⭐ Bản chất Kafka (commit log, partition, offset, giao nhận, KRaft) + link official
 │   ├── 07-ban-chat-clickhouse.md ← ⭐ Bản chất ClickHouse (cột, part/merge, sparse index, TTL, MV) + link official
 │   ├── 08-moc5-toi-uu.md      ← Mốc 5: tối ưu (A–E), cách đo trước/sau, kết quả
+│   ├── 09-giai-thich-moc5-de-hieu.md ← Giải thích mốc 5 dễ hiểu, đi từ "điểm neo" đã biết (đọc TRƯỚC docs/08)
+│   ├── review-document-...md  ← Nhận xét tài liệu cuối (document.txt)
 │   ├── ghi-chu-viet-tai-lieu.md ← Các ý quan trọng cần đưa vào tài liệu cuối
 │   ├── nhat-ky-lam-viec.md    ← Nhật ký theo thời gian: làm gì, quyết định gì
 │   └── loi-va-cach-xu-ly.md   ← Sổ lỗi: hiện tượng, nguyên nhân, cách sửa (tra cứu khi gặp lỗi)
 ├── scripts/
 │   ├── check-env.ps1          ← Kiểm tra môi trường máy (chỉ đọc)
 │   ├── ch-sql.ps1             ← Chạy 1 file .sql trong container ClickHouse
+│   ├── measure-kafka.ps1      ← Đo lưu lượng / kích thước message Kafka (trước/sau tối ưu)
+│   ├── migrate-v2.ps1         ← Chuyển bảng ClickHouse sang v2 (có TTL) / quay lui
 │   ├── pull-images.ps1        ← Tải từng image, tự thử lại khi lỗi mạng
 │   ├── switch-mode.ps1        ← Bật/tắt Kafka (đổi chế độ direct ↔ kafka)
 │   └── simulate-5xx.ps1       ← Giả lập sự cố lỗi 500 để test alert
@@ -129,6 +133,8 @@ ProjectOps/
 │   └── aggregator.toml        ← Chế độ kafka: đọc Kafka → ghi ClickHouse
 ├── clickhouse/init/           ← SQL tạo bảng, tự chạy lần đầu
 ├── clickhouse/bench/          ← Benchmark bảng v1 vs v2 (mốc 5)
+├── clickhouse/migrate/        ← Chuyển bảng thật sang v2 / quay lui (mốc 5)
+├── clickhouse/alert/          ← SQL đo mức nền cho alert (mốc 5)
 ├── grafana/
 │   ├── provisioning/          ← Tự tạo datasource + nạp dashboard
 │   └── dashboards/            ← File dashboard JSON (export từ Grafana)
@@ -188,7 +194,7 @@ docker compose down -v
 | Ngày 2 | Vector → ClickHouse → Grafana (**mốc 3 điểm**) | 🔄 Chạy được, dashboard `ProjectOps – Log Overview`; còn commit + tag |
 | Ngày 3 | Thêm Kafka vào giữa | ✅ Chạy được, đã kiểm chứng giữ log khi ClickHouse chết |
 | Ngày 4 | Dashboard + alert cơ bản (**mốc 4 điểm**) | ✅ 3 alert + Telegram |
-| Ngày 5 | Tối ưu buffering, retention, query | 🔄 Kế hoạch `docs/08`, benchmark sẵn sàng |
+| Ngày 5 | Tối ưu buffering, retention, query | ✅ Xem `docs/08` (A, B, C) |
 | Ngày 6 | Tinh chỉnh alert, test sự cố, automation | ⏳ |
 | Ngày 7 | Hoàn thiện tài liệu, tập demo (**mốc 5 điểm**) | 🔄 Đã tạo khung dàn ý `docs/document.txt` |
 
